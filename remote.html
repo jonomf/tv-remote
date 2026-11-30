@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>TV Remote</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TV Remote">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#fffafb">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+/* Garden theme tokens (same as Momma Dash) */
+@import url("https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Nunito+Sans:wght@400;600;700&display=swap");
+:root{color-scheme:light;--bg:#fffafb;--ink:#2e2a30;--mut:#6b6470;--line:#f3dfe5;--panel:#f2faf3;--blush:#ffe3ec;--sage:#5aa070;--leaf:#d9f1df;--on-bg:#3f8a5a;--on-ink:#fff;--panel-pink:#fff0f4;--line-pink:#fbd3df;--card-shadow:#f7d3de;--gold:#f7c24f;--rose:#ff8fb1;--rose-ink:#c4456f;--f-head:Fraunces,Georgia,serif;--f-body:"Nunito Sans",system-ui,sans-serif;--r:20px;--r-sm:14px}
+
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:400 19px/1.35 var(--f-body);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body{padding:max(18px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));min-height:100vh;background:linear-gradient(180deg,#fff3f7 0,var(--bg) 220px)}
+h1{font:600 38px/1.1 var(--f-head);margin:0}
+h2{font:600 26px/1.2 var(--f-head);margin:0 0 12px}
+.top{display:flex;align-items:center;gap:14px;margin-bottom:6px}
+.top svg{flex:none}
+.now{color:var(--mut);font-size:20px;margin:4px 0 20px;min-height:27px}
+.now b{color:var(--ink)}
+.layout{display:grid;gap:22px}
+@media(min-width:1000px){.layout{grid-template-columns:1fr 430px;align-items:start}.ctl{position:sticky;top:18px}}
+
+/* tab cards */
+.tabs{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
+.card{all:unset;display:flex;flex-direction:column;background:#fff;border:3px solid var(--line-pink);border-radius:var(--r);overflow:hidden;box-shadow:0 4px 0 var(--card-shadow);cursor:pointer;min-height:44px;transition:transform .12s}
+.card:active{transform:scale(.97)}
+.card.on{border-color:var(--sage);box-shadow:0 4px 0 var(--leaf),0 0 0 4px var(--leaf)}
+.pic{aspect-ratio:16/9;background:linear-gradient(135deg,var(--blush),var(--leaf));display:grid;place-items:center;position:relative;overflow:hidden}
+.pic img.th{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.pic img.fav{width:56px;height:56px;border-radius:12px;background:#fff;padding:6px}
+.badge{position:absolute;left:10px;top:10px;background:var(--on-bg);color:var(--on-ink);font-weight:700;font-size:16px;padding:5px 12px;border-radius:999px;box-shadow:0 2px 6px rgba(0,0,0,.15)}
+.cap{padding:12px 14px 14px}
+.cap b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:700;font-size:20px;line-height:1.25}
+.cap span{color:var(--mut);font-size:16px}
+.empty{background:var(--panel-pink);border:2px dashed var(--line-pink);border-radius:var(--r);padding:26px;font-size:21px;text-align:center}
+
+/* controls */
+.ctl{background:var(--panel);border:2px solid var(--leaf);border-radius:var(--r);padding:18px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+.btn{all:unset;display:flex;align-items:center;justify-content:center;gap:12px;min-height:92px;padding:0 14px;border-radius:var(--r);background:#fff;border:3px solid var(--line-pink);box-shadow:0 4px 0 var(--card-shadow);font:700 22px/1.15 var(--f-body);color:var(--ink);text-align:center;cursor:pointer;transition:transform .1s}
+.btn:active{transform:translateY(3px);box-shadow:0 1px 0 var(--card-shadow)}
+.btn svg{flex:none;width:34px;height:34px}
+.btn.big{min-height:130px;width:100%;box-sizing:border-box;font-size:30px;background:var(--on-bg);border-color:var(--on-bg);color:var(--on-ink);box-shadow:0 5px 0 #2f6b45}
+.btn.big svg{width:52px;height:52px}
+.btn[disabled]{opacity:.45}
+.lab{font-weight:700;color:var(--mut);font-size:16px;margin:20px 2px -4px;letter-spacing:.02em}
+
+.msg{position:fixed;left:50%;bottom:max(26px,env(safe-area-inset-bottom));transform:translateX(-50%) translateY(30px);opacity:0;visibility:hidden;background:var(--ink);color:#fff;font-size:21px;font-weight:600;padding:14px 26px;border-radius:999px;transition:transform .25s,opacity .25s,visibility .25s;z-index:5;max-width:90vw;text-align:center}
+.msg.show{transform:translateX(-50%) translateY(0);opacity:1;visibility:visible}
+.off{background:#fff7e3;border:2px solid var(--gold);border-radius:var(--r);padding:18px 20px;font-size:21px;margin-bottom:18px;display:none}
+.off.show{display:block}
+
+/* scores */
+.tsc{margin-top:8px;font-weight:700;font-size:22px;color:var(--on-bg)}
+.tsc small{font-weight:600;font-size:16px;color:var(--mut)}
+#teamsec{margin-bottom:26px}
+.teams{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.tg{background:var(--panel-pink);border:3px solid var(--line-pink);border-radius:var(--r);padding:14px 16px;box-shadow:0 4px 0 var(--card-shadow)}
+.tg.ontv{border-color:var(--sage);box-shadow:0 4px 0 var(--leaf)}
+.gst{display:flex;align-items:center;gap:8px;font-size:17px;color:var(--mut);font-weight:600;margin-bottom:6px;flex-wrap:wrap}
+.live{background:#d2486a;color:#fff;font-weight:700;font-size:14px;padding:2px 9px;border-radius:999px}
+.watch{all:unset;display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px;min-height:72px;border-radius:var(--r-sm);background:var(--on-bg);color:var(--on-ink);font:700 24px var(--f-body);cursor:pointer;box-shadow:0 4px 0 #2f6b45;width:100%}
+.watch:active{transform:translateY(3px);box-shadow:0 1px 0 #2f6b45}
+.watch svg{width:30px;height:30px}
+.nolink{margin-top:10px;font-size:17px;color:var(--mut)}
+.gtv{margin-top:10px;font-size:18px;font-weight:700;color:var(--on-bg)}
+.tm{display:flex;align-items:center;gap:10px;font-size:20px;padding:3px 0}
+.tm img{width:30px;height:30px;object-fit:contain;flex:none}
+.tm b{flex:1;font-weight:700}
+.tm .sc{font-weight:700;font-size:24px;min-width:36px;text-align:right}
+.tm.lost{color:var(--mut)}.tm.lost b{font-weight:600}
+.gtv{margin-top:8px;font-size:16px;font-weight:700;color:var(--on-bg)}
+</style>
+</head>
+<body>
+<div class="top">
+  <svg width="54" height="54" viewBox="0 0 54 54" aria-hidden="true"><rect x="5" y="11" width="44" height="30" rx="7" fill="#fff" stroke="#5aa070" stroke-width="3"/><path d="M19 47h16M27 41v6" stroke="#5aa070" stroke-width="3" stroke-linecap="round"/><g transform="translate(27 26)"><circle r="4" fill="#f7c24f"/><g fill="#ff8fb1"><circle cx="0" cy="-7" r="4"/><circle cx="6.7" cy="-2.2" r="4"/><circle cx="4.1" cy="5.7" r="4"/><circle cx="-4.1" cy="5.7" r="4"/><circle cx="-6.7" cy="-2.2" r="4"/></g><circle r="3.4" fill="#f7c24f"/></g></svg>
+  <h1>TV Remote</h1>
+</div>
+<div class="now" id="now">&nbsp;</div>
+<div class="off" id="off"></div>
+
+<div class="layout">
+  <section>
+    <div id="teamsec" hidden>
+      <h2>Your teams</h2>
+      <div class="teams" id="teams"></div>
+    </div>
+    <h2>Pick what to watch</h2>
+    <div class="tabs" id="tabs"></div>
+  </section>
+
+  <section class="ctl">
+    <button class="btn big" id="pp" data-cmd="toggle"></button>
+    <div class="row">
+      <button class="btn" data-cmd="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Back 10 sec</button>
+      <button class="btn" data-cmd="live"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="#d2486a"/><circle cx="12" cy="12" r="10" fill="none" stroke="#d2486a" stroke-width="2" opacity=".35"/></svg>Go to live</button>
+    </div>
+    <div class="row">
+      <button class="btn" id="mute" data-cmd="mute"></button>
+      <button class="btn" data-cmd="fullscreen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Full screen</button>
+    </div>
+    <div class="lab">VOLUME</div>
+    <div class="row">
+      <button class="btn" data-cmd="voldown"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 12h5"/></svg>Quieter</button>
+      <button class="btn" data-cmd="volup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 12h5M19.5 9.5v5"/></svg>Louder</button>
+    </div>
+  </section>
+</div>
+<div class="msg" id="msg"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const IC = {
+  play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="5.5" y="4.5" width="4.5" height="15" rx="1.3"/><rect x="14" y="4.5" width="4.5" height="15" rx="1.3"/></svg>',
+  sound: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>',
+  muted: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9.5l5 5M22 9.5l-5 5"/></svg>'
+};
+let st = null, pending = null, lastHtml = '', fails = 0;
+
+function toast(t) { const m = $('msg'); m.textContent = t; m.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => m.classList.remove('show'), 1800); }
+
+function render() {
+  const off = $('off');
+  if (!st || !st.ok) {
+    off.innerHTML = st && st.reason === 'browser'
+      ? "The TV browser isn't open right now. Ask Jono to start the TV Remote on the laptop."
+      : "I can't reach the TV laptop right now. Make sure it's on and the TV Remote is running.";
+    off.classList.add('show'); $('now').innerHTML = '&nbsp;'; return;
+  }
+  off.classList.remove('show');
+  const tabs = st.tabs, act = tabs.find(t => pending ? t.id === pending : t.active);
+  $('now').innerHTML = act ? 'On the TV now: <b>' + esc(act.title) + '</b>' : '&nbsp;';
+
+  const html = tabs.length ? tabs.map(t => {
+    const on = act && t.id === act.id;
+    const pic = t.thumb ? `<img class="th" src="/api/thumb/${encodeURIComponent(t.id)}?t=${t.thumb}" alt="">`
+      : (t.icon ? `<img class="fav" src="${esc(t.icon)}" alt="" onerror="this.remove()">` : '');
+    return `<button class="card${on ? ' on' : ''}" data-id="${esc(t.id)}"><div class="pic">${pic}${on ? '<span class="badge">On the TV now</span>' : ''}</div><div class="cap"><b>${esc(t.title)}</b><span>${esc(t.host)}</span>${(g => g ? `<div class="tsc">${lineScore(g)}</div>` : '')(matchGame(t))}</div></button>`;
+  }).join('') : '<div class="empty">Nothing is open on the TV yet.</div>';
+  if (html !== lastHtml) { $('tabs').innerHTML = html; lastHtml = html; }
+
+  const paused = act ? act.paused !== false : true;
+  $('pp').innerHTML = paused ? IC.play + 'Play' : IC.pause + 'Pause';
+  renderTeams(tabs, act);
+  $('mute').innerHTML = act && act.muted ? IC.muted + 'Turn sound on' : IC.sound + 'Turn sound off';
+}
+
+async function load() {
+  try {
+    const r = await fetch('/api/state', { cache: 'no-store' });
+    st = await r.json(); fails = 0;
+  } catch (e) { if (++fails >= 2) st = null; }
+  render();
+}
+
+async function post(url, data) {
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+  return r.json();
+}
+
+async function switchTo(id) {
+  pending = id; render();
+  const t = st.tabs.find(x => x.id === id);
+  toast('Switching to ' + (t ? t.title.slice(0, 40) : 'that one') + '…');
+  try { await post('/api/switch', { id }); } catch (e) { toast("That didn't work. Try again?"); }
+  setTimeout(() => { pending = null; load(); }, 700);
+}
+$('tabs').addEventListener('click', e => { const c = e.target.closest('.card'); if (c) switchTo(c.dataset.id); });
+
+const SAY = { toggle: null, back: 'Went back 10 seconds', live: 'Caught up to live', fullscreen: 'Full screen', volup: 'Louder', voldown: 'Quieter', mute: null };
+document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click', async () => {
+  const cmd = b.dataset.cmd;
+  try {
+    const r = await post('/api/do', { cmd });
+    if (!r.ok) throw 0;
+    if (r.r === 'novideo' || r.r === 'notab') toast("I couldn't find the video. Tap the game on the laptop once.");
+    else if (r.r === 'nolive') toast('This one is already live');
+    else if (r.r === 'play') toast('Playing');
+    else if (r.r === 'pause') toast('Paused');
+    else if (r.r === 'muted') toast('Sound is off');
+    else if (r.r === 'sound') toast('Sound is on');
+    else if (SAY[cmd]) toast(SAY[cmd]);
+  } catch (e) { toast("That didn't work. Try again?"); }
+  setTimeout(load, 300);
+}));
+
+
+// ---------- scores + your teams ----------
+let sc = null, tg = null, lastTeams = '';
+async function loadScores() {
+  try { sc = await (await fetch('/api/scores', { cache: 'no-store' })).json(); } catch (e) {}
+  try { tg = await (await fetch('/api/teams', { cache: 'no-store' })).json(); } catch (e) {}
+  render();
+}
+const rx = w => new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i');
+function matchGame(t) { // which game is this tab showing?
+  if (!sc || !sc.games) return null;
+  if (t.game) { const g = sc.games.find(x => x.id === t.game); if (g) return g; }
+  let best = null, bs = 0;
+  for (const g of sc.games) {
+    let n = 0;
+    for (const tm of [g.away, g.home]) if ((tm.name && rx(tm.name).test(t.title)) || (tm.full && rx(tm.full).test(t.title))) n++;
+    if (!n) continue;
+    const s = n * 10 + (g.state === 'in' ? 3 : g.state === 'pre' ? 1 : 0);
+    if (s > bs) { bs = s; best = g; }
+  }
+  return best;
+}
+const ORD = n => n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : n + 'th';
+function status(g) {
+  if (g.state === 'post') return 'Final';
+  if (g.state === 'pre') {
+    const d = new Date(g.date), today = new Date().toDateString() === d.toDateString();
+    return 'Starts ' + (today ? '' : d.toLocaleDateString([], { weekday: 'long' }) + ' ') + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+  if (/half/i.test(g.detail)) return 'Halftime';
+  if (g.sport === 'baseball' || /end|delay|ot/i.test(g.detail)) return g.detail;
+  const regs = g.sport === 'hockey' ? 3 : 4, unit = g.sport === 'hockey' ? 'period' : 'quarter';
+  const part = g.period > regs ? 'Overtime' : ORD(g.period) + ' ' + unit;
+  return g.clock ? part + ' · ' + g.clock : part;
+}
+function lineScore(g) {
+  if (g.state === 'pre') return `${esc(g.away.name)} at ${esc(g.home.name)} <small>${status(g)}</small>`;
+  return `${esc(g.away.abbr)} ${esc(g.away.score)} – ${esc(g.home.abbr)} ${esc(g.home.score)} <small>${status(g)}</small>`;
+}
+function renderTeams(tabs, act) {
+  const sec = $('teamsec');
+  if (!tg || !tg.games || !tg.games.length) { sec.hidden = true; return; }
+  sec.hidden = false;
+  const html = tg.games.map(g => {
+    const onTv = act && matchGame(act) && matchGame(act).id === g.id;
+    const row = tm => `<div class="tm">${tm.logo ? `<img src="${esc(tm.logo)}" alt="" onerror="this.style.visibility='hidden'">` : ''}<b>${esc(tm.name)}</b><span class="sc">${g.state === 'pre' ? '' : esc(tm.score)}</span></div>`;
+    return `<div class="tg${onTv ? ' ontv' : ''}">
+      <div class="gst">${g.state === 'in' ? '<span class="live">Live</span>' : ''}<span>${status(g)}</span></div>
+      ${row(g.away)}${row(g.home)}
+      ${onTv ? '<div class="gtv">On the TV now</div>'
+        : g.link ? `<button class="watch" data-game="${esc(g.id)}">${IC.play}Watch this game</button>`
+        : '<div class="nolink">This game isn\'t on your TV channels.</div>'}</div>`;
+  }).join('');
+  if (html !== lastTeams) { $('teams').innerHTML = html; lastTeams = html; }
+}
+$('teams').addEventListener('click', async e => {
+  const b = e.target.closest('[data-game]'); if (!b) return;
+  toast('Putting the game on the TV…');
+  try {
+    const r = await post('/api/watch', { id: b.dataset.game });
+    if (!r.ok || r.r === 'nolink') throw 0;
+  } catch (e) { toast("That didn't work. Try again?"); }
+  setTimeout(load, 800);
+});
+loadScores(); setInterval(loadScores, 30000);
+
+load(); setInterval(load, 2000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+</script>
+</body>
+</html>

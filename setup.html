@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TV Remote setup</title>
+<style>
+:root{--bg:#fffafb;--ink:#2e2a30;--mut:#6b6470;--line:#f3dfe5;--panel:#f2faf3;--leaf:#d9f1df;--on-bg:#3f8a5a;--panel-pink:#fff0f4;--line-pink:#fbd3df}
+*{box-sizing:border-box}
+body{margin:0;padding:20px;background:var(--bg);color:var(--ink);font:400 17px/1.4 system-ui,sans-serif;max-width:900px}
+h1{font:600 30px Georgia,serif;margin:0 0 4px}h2{font:600 22px Georgia,serif;margin:28px 0 10px}
+.mut{color:var(--mut)}
+.box{background:var(--panel);border:2px solid var(--leaf);border-radius:14px;padding:14px 16px;margin:14px 0}
+.box code{word-break:break-all;font-size:14px}
+.g{background:#fff;border:2px solid var(--line-pink);border-radius:14px;padding:14px 16px;margin-bottom:12px}
+.g b{font-size:19px}
+.ch{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)}
+.ch:first-of-type{border-top:0}
+.ch .n{min-width:150px;font-weight:600}
+button{font:600 16px system-ui,sans-serif;padding:10px 16px;border-radius:10px;border:2px solid var(--on-bg);background:var(--on-bg);color:#fff;cursor:pointer;min-height:44px}
+button.ghost{background:#fff;color:var(--on-bg)}
+.ok{color:var(--on-bg);font-weight:700}
+.saved{font-size:14px;color:var(--mut);word-break:break-all;flex-basis:100%}
+</style>
+</head>
+<body>
+<h1>TV Remote setup</h1>
+<div class="mut">For Jono. This decides where her "Watch this game" buttons go.</div>
+
+<div class="box">
+  <b>How to link a channel:</b> in the TV Chrome window, open that channel <i>live</i> on YouTube TV (so the game is playing), then tap <b>Save</b> next to the channel below. Every future game on that channel will open there.
+  <div style="margin-top:10px"><span class="mut">On the TV now:</span> <b id="tvt">…</b><br><code id="tvu"></code></div>
+</div>
+
+<h2>Today's games for her teams</h2>
+<div id="games" class="mut">Loading…</div>
+
+<h2>Saved links</h2>
+<div id="saved" class="mut">None yet.</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function post(d) { const r = await fetch('/api/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(d) }); const j = await r.json(); if (!j.ok) alert(j.error || 'Could not save'); load(); }
+function row(kind, key, saved, label) {
+  return `<div class="ch"><span class="n">${esc(label || key)}</span>${saved
+    ? `<span class="ok">Saved ✓</span><button class="ghost" data-k="${esc(kind)}" data-key="${esc(key)}" data-rm="1">Remove</button><button class="ghost" data-k="${esc(kind)}" data-key="${esc(key)}">Replace with what's on the TV</button><div class="saved">${esc(saved)}</div>`
+    : `<button data-k="${esc(kind)}" data-key="${esc(key)}">Save what's on the TV</button>`}</div>`;
+}
+async function load() {
+  const [w, t] = await Promise.all([fetch('/api/setup').then(r => r.json()), fetch('/api/teams').then(r => r.json())]);
+  $('tvt').textContent = w.tv ? w.tv.title : 'nothing';
+  $('tvu').textContent = w.tv ? w.tv.url : '';
+  $('games').innerHTML = (t.games || []).length ? t.games.map(g => `<div class="g"><b>${esc(g.away.name)} at ${esc(g.home.name)}</b>
+      <div class="mut">${g.state === 'in' ? 'Live now' : new Date(g.date).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })} · ${g.link ? '<span class="ok">Her button opens ' + esc(g.link.via) + '</span>' : 'No link yet: her button will say it isn\'t on her channels'}</div>
+      ${g.channels.length ? g.channels.map(c => row('channels', c.name, w.channels[c.name], c.name + (c.market && c.market !== 'national' ? ' (' + c.market + ')' : ''))).join('') : '<div class="mut">ESPN doesn\'t list a channel for this one.</div>'}
+      ${[g.away, g.home].filter(tm => tm.fav).map(tm => row('teams', tm.name, w.teams[tm.name], 'Any ' + tm.name + ' game (fallback)')).join('')}
+    </div>`).join('') : 'No games for her teams today or coming up.';
+  const all = [...Object.keys(w.channels).map(k => ['channels', k]), ...Object.keys(w.teams).map(k => ['teams', k])];
+  $('saved').innerHTML = all.length ? all.map(([k, key]) => row(k, key, w[k][key], (k === 'teams' ? 'Team: ' : 'Channel: ') + key)).join('') : 'None yet.';
+}
+document.addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (b) post({ kind: b.dataset.k, key: b.dataset.key, remove: !!b.dataset.rm }); });
+load();
+</script>
+</body>
+</html>

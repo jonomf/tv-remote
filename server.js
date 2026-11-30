@@ -1,0 +1,300 @@
+// TV Remote: a big-button remote on the iPad for the browser on the TV laptop.
+// No installs needed: plain Node.js 22+ (uses Node's built-in fetch and WebSocket).
+// It talks to Chrome/Edge through the DevTools port that "Start TV Remote.bat" opens (127.0.0.1 only),
+// and serves the remote page to anything on your Wi-Fi at http://<laptop-ip>:8777
+'use strict';
+const http = require('http'), fs = require('fs'), path = require('path'), os = require('os');
+const { spawn } = require('child_process');
+
+const PORT = +process.env.PORT || 8777;
+const CDP = 'http://127.0.0.1:' + (process.env.CDP_PORT || 9222);
+const AUTO_MUTE = process.env.AUTO_MUTE !== '0';   // only the tab on the TV plays sound
+const DIR = __dirname;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ---------- DevTools connection per tab ----------
+class Tab {
+  constructor(t) { this.id = t.id; this.wsUrl = t.webSocketDebuggerUrl; this.n = 0; this.pend = new Map(); this.kids = new Set(); this.dead = false; this.listeners = new Set(); this.ready = this.open(); this.ready.catch(() => { this.dead = true; }); }
+  open() {
+    return new Promise((res, rej) => {
+      const ws = new WebSocket(this.wsUrl); this.ws = ws;
+      ws.onopen = async () => {
+        // attach to cross-site iframes too (many sports players live in one)
+        try { await this.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }); } catch (e) {}
+        res();
+      };
+      ws.onerror = () => rej(new Error('ws error'));
+      ws.onclose = () => { this.dead = true; for (const p of this.pend.values()) p.rej(new Error('closed')); this.pend.clear(); };
+      ws.onmessage = ev => {
+        let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+        if (m.id && this.pend.has(m.id)) { const p = this.pend.get(m.id); this.pend.delete(m.id); m.error ? p.rej(new Error(m.error.message)) : p.res(m.result); return; }
+        if (m.method === 'Target.attachedToTarget') {
+          const s = m.params.sessionId;
+          if (m.params.targetInfo.type === 'iframe') { this.kids.add(s); this.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, s).catch(() => {}); }
+        }
+        if (m.method === 'Target.detachedFromTarget') this.kids.delete(m.params.sessionId);
+        if (m.method) for (const fn of this.listeners) fn(m);
+      };
+    });
+  }
+  send(method, params = {}, sessionId) {
+    if (this.dead) return Promise.reject(new Error('closed'));
+    const id = ++this.n, msg = { id, method, params };
+    if (sessionId) msg.sessionId = sessionId;
+    return new Promise((res, rej) => {
+      this.pend.set(id, { res, rej });
+      try { this.ws.send(JSON.stringify(msg)); } catch (e) { this.pend.delete(id); return rej(e); }
+      setTimeout(() => { if (this.pend.has(id)) { this.pend.delete(id); rej(new Error('timeout')); } }, 5000);
+    });
+  }
+  async evalIn(expr, s, gesture) {
+    const r = await this.send('Runtime.evaluate', { expression: expr, returnByValue: true, userGesture: !!gesture, awaitPromise: true }, s);
+    return r && r.result ? r.result.value : undefined;
+  }
+  async evalAll(expr, gesture) { // main page + every iframe
+    const out = await Promise.all([undefined, ...this.kids].map(s => this.evalIn(expr, s, gesture).then(v => ({ s, v }), () => null)));
+    return out.filter(Boolean);
+  }
+  close() { try { this.ws.close(); } catch (e) {} }
+}
+
+const tabs = new Map();          // id -> Tab
+const thumbs = new Map();        // id -> {buf, at}
+let lastTabs = [], lastPoll = 0;
+
+async function cdp(p) { const r = await fetch(CDP + p); if (!r.ok) throw new Error('cdp ' + r.status); return r.json(); }
+const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+
+async function listTabs() {
+  const ts = (await cdp('/json/list')).filter(t => t.type === 'page' && !/^(devtools|chrome|edge|chrome-extension|about):/.test(t.url));
+  const seen = new Set(ts.map(t => t.id));
+  for (const t of ts) { const old = tabs.get(t.id); if (!old || old.dead) tabs.set(t.id, new Tab(t)); }
+  for (const [id, tab] of tabs) if (!seen.has(id)) { tab.close(); tabs.delete(id); thumbs.delete(id); }
+  return ts;
+}
+
+// Finds the biggest <video> in a frame (the game, not an ad thumbnail).
+const BEST = `(()=>{let b=null,ba=0;for(const v of document.querySelectorAll('video')){if(!(v.readyState>0||v.currentSrc||v.srcObject))continue;const r=v.getBoundingClientRect();const a=Math.max(1,r.width*r.height);if(a>ba){ba=a;b=v}}return b})`;
+const PROBE = `(()=>{const V=${BEST}();const r=V?V.getBoundingClientRect():null;return {vis:document.visibilityState,area:r?Math.max(1,r.width*r.height):0,paused:V?V.paused:null,muted:V?V.muted:null,fs:!!document.fullscreenElement}})()`;
+
+async function probe(t) {
+  const tab = tabs.get(t.id); let p = [];
+  try { await tab.ready; p = await tab.evalAll(PROBE); } catch (e) {}
+  const main = (p.find(x => x.s === undefined) || {}).v;
+  const vids = p.filter(x => x.v && x.v.area > 0).sort((a, b) => b.v.area - a.v.area);
+  const v = vids[0] ? vids[0].v : null;
+  return { id: t.id, title: t.title || host(t.url), host: host(t.url), icon: t.faviconUrl || '',
+    active: !!main && main.vis === 'visible', video: !!v, paused: v ? v.paused : null, muted: v ? v.muted : null,
+    fs: p.some(x => x.v && x.v.fs), url: t.url, game: tabGame.get(t.id) || null, thumb: (thumbs.get(t.id) || {}).at || 0, _s: vids[0] ? vids[0].s : undefined };
+}
+
+async function state() {
+  let ts; try { ts = await listTabs(); } catch (e) { return { ok: false, reason: 'browser' }; }
+  const out = await Promise.all(ts.map(probe));
+  lastTabs = out;
+  return { ok: true, tabs: out.map(({ _s, ...t }) => t) };
+}
+
+// ---------- thumbnails of whatever is on the TV ----------
+// Uses Chrome's screencast feed (what DevTools' live preview uses): it copies frames that are
+// already on screen, so the TV never re-draws or blinks. Background tabs aren't drawn by Chrome,
+// so they keep the last picture taken while they were on the TV.
+async function capture(id) {
+  const tab = tabs.get(id); if (!tab || tab.capturing || process.env.THUMBS === '0') return;
+  tab.capturing = true;
+  try {
+    await tab.ready;
+    const data = await new Promise((res, rej) => {
+      const fn = m => {
+        if (m.method !== 'Page.screencastFrame' || m.sessionId) return;
+        clearTimeout(to); tab.listeners.delete(fn);
+        tab.send('Page.screencastFrameAck', { sessionId: m.params.sessionId }).catch(() => {});
+        res(m.params.data);
+      };
+      const to = setTimeout(() => { tab.listeners.delete(fn); rej(new Error('no frame')); }, 3000);
+      tab.listeners.add(fn);
+      tab.send('Page.startScreencast', { format: 'jpeg', quality: 55, maxWidth: 560, maxHeight: 560, everyNthFrame: 1 }).catch(rej);
+    });
+    thumbs.set(id, { buf: Buffer.from(data, 'base64'), at: Date.now() });
+  } catch (e) {
+  } finally { tab.send('Page.stopScreencast').catch(() => {}); tab.capturing = false; }
+}
+setInterval(() => {
+  if (Date.now() - lastPoll > 15000) return;   // nobody is looking at the remote
+  for (const t of lastTabs) if (t.active) capture(t.id);
+}, 4000);
+
+// ---------- commands ----------
+const ACT = {
+  toggle: `V.paused?(V.play()?.catch?.(()=>{}),'play'):(V.pause(),'pause')`,
+  play: `(V.play()?.catch?.(()=>{}),'play')`,
+  pause: `(V.pause(),'pause')`,
+  back: `(V.currentTime=Math.max(0,V.currentTime-10),'ok')`,
+  fwd: `(V.currentTime=V.currentTime+10,'ok')`,
+  live: `(()=>{const s=V.seekable;if(!s||!s.length)return 'nolive';V.currentTime=Math.max(0,s.end(s.length-1)-3);if(V.paused)V.play()?.catch?.(()=>{});return 'ok'})()`,
+  mute: `(V.muted=!V.muted,V.muted?'muted':'sound')`,
+  fullscreen: `document.fullscreenElement?(document.exitFullscreen(),'exit'):V.requestFullscreen().then(()=>'on',()=>'fail')`,
+  fullscreenOn: `document.fullscreenElement?'on':V.requestFullscreen().then(()=>'on',()=>'fail')`,
+};
+const KEYS = { ' ': { code: 'Space', key: ' ', kc: 32 }, f: { code: 'KeyF', key: 'f', kc: 70 }, m: { code: 'KeyM', key: 'm', kc: 77 } };
+async function key(tab, k) {
+  const d = KEYS[k];
+  await tab.send('Input.dispatchKeyEvent', { type: 'keyDown', key: d.key, code: d.code, windowsVirtualKeyCode: d.kc, text: d.key });
+  await tab.send('Input.dispatchKeyEvent', { type: 'keyUp', key: d.key, code: d.code, windowsVirtualKeyCode: d.kc });
+}
+
+async function doCmd(cmd, id) {
+  if (cmd === 'volup' || cmd === 'voldown') return volume(cmd === 'volup' ? 175 : 174, 5);
+  await state();
+  const t = id ? lastTabs.find(x => x.id === id) : lastTabs.find(x => x.active);
+  if (!t) return 'notab';
+  const tab = tabs.get(t.id);
+  if (!t.video) { // no video we can reach: press the key a person would press
+    if (cmd === 'toggle') { await key(tab, ' '); return 'key'; }
+    if (cmd === 'fullscreen') { await key(tab, 'f'); return 'key'; }
+    if (cmd === 'mute') { await key(tab, 'm'); return 'key'; }
+    return 'novideo';
+  }
+  const r = await tab.evalIn(`(()=>{const V=${BEST}();if(!V)return 'novideo';return ${ACT[cmd]}})()`, t._s, true);
+  if (r === 'fail' && cmd.startsWith('fullscreen')) { await key(tab, 'f'); return 'key'; }
+  return r;
+}
+
+async function switchTo(id) {
+  const st = await state(); if (!st.ok) throw new Error('browser');
+  const cur = lastTabs.find(t => t.active), wasFs = !!(cur && cur.fs);
+  const tab = tabs.get(id); if (!tab) throw new Error('notab');
+  await tab.ready;
+  try { await tab.send('Page.bringToFront'); } catch (e) { await fetch(CDP + '/json/activate/' + id); }
+  if (AUTO_MUTE) for (const t of lastTabs) {
+    const tb = tabs.get(t.id); if (!tb || tb.dead) continue;
+    tb.evalAll(`document.querySelectorAll('video').forEach(v=>v.muted=${t.id !== id});1`).catch(() => {});
+  }
+  if (wasFs) { await sleep(900); await doCmd('fullscreenOn', id).catch(() => {}); }
+  setTimeout(() => capture(id), 1500);
+  return 'ok';
+}
+
+function volume(vk, n) { // Windows system volume (the same as the keyboard volume keys)
+  if (process.platform !== 'win32') return 'novolume';
+  spawn('powershell', ['-NoProfile', '-Command', `$w=New-Object -ComObject WScript.Shell;1..${n}|%{$w.SendKeys([char]${vk})}`], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
+  return 'ok';
+}
+
+// ---------- scores (ESPN's public scoreboard feed, no account needed) ----------
+const LEAGUES = (process.env.LEAGUES || 'basketball/nba,football/nfl,hockey/nhl').split(',').map(x => x.trim()).filter(Boolean);
+const FAVS = (process.env.FAVS || 'Celtics,Knicks,Warriors,Patriots').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+let scoreCache = { at: 0, data: null };
+async function scores() {
+  if (scoreCache.data && Date.now() - scoreCache.at < 30000) return scoreCache.data;
+  const games = [];
+  await Promise.all(LEAGUES.map(async lg => {
+    try {
+      const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${lg}/scoreboard`, { signal: AbortSignal.timeout(8000) });
+      if (!r.ok) return;
+      const j = await r.json();
+      const league = (j.leagues && j.leagues[0] && j.leagues[0].abbreviation) || lg.split('/')[1].toUpperCase();
+      for (const e of j.events || []) {
+        const c = (e.competitions || [])[0] || {}, st = (e.status || c.status || {}), ty = st.type || {};
+        const team = side => {
+          const x = (c.competitors || []).find(k => k.homeAway === side) || {}, t = x.team || {};
+          return { abbr: t.abbreviation || '', name: t.shortDisplayName || t.name || '', full: t.displayName || '', logo: t.logo || '', score: x.score ?? '' };
+        };
+        const away = team('away'), home = team('home');
+        for (const t of [away, home]) t.fav = FAVS.some(f => (t.name + ' ' + t.full).toLowerCase().includes(f));
+        const channels = [];
+        for (const g of c.geoBroadcasts || []) { const n = g.media && (g.media.shortName || g.media.name); if (n && (!g.type || g.type.shortName !== 'Radio')) channels.push({ name: n, market: (g.market && g.market.type || '').toLowerCase() }); }
+        for (const b of c.broadcasts || []) for (const n of b.names || []) if (!channels.some(x => x.name === n)) channels.push({ name: n, market: (b.market || '').toLowerCase() });
+        games.push({ id: lg + ':' + e.id, league, sport: lg.split('/')[0], date: e.date, state: ty.state || 'pre',
+          detail: ty.shortDetail || '', period: st.period || 0, clock: st.displayClock || '', away, home,
+          channels, fav: [away, home].some(t => FAVS.some(f => (t.name + ' ' + t.full).toLowerCase().includes(f))) });
+      }
+    } catch (e) {}
+  }));
+  scoreCache = { at: Date.now(), data: { ok: games.length > 0, games } };
+  return scoreCache.data;
+}
+
+// ---------- "Watch your team" links (saved once by Jono on /setup) ----------
+const WATCH_FILE = path.join(DIR, 'watch.json');
+function loadWatch() { try { const w = JSON.parse(fs.readFileSync(WATCH_FILE, 'utf8')); return { channels: w.channels || {}, teams: w.teams || {} }; } catch (e) { return { channels: {}, teams: {} }; } }
+function saveWatch(w) { fs.writeFileSync(WATCH_FILE, JSON.stringify(w, null, 2)); }
+const tabGame = new Map(); // tab id -> game id (tabs opened by a Watch button)
+
+function linkFor(g, w) {
+  const order = [...g.channels].sort((a, b) => (a.market === 'national' ? 0 : 1) - (b.market === 'national' ? 0 : 1));
+  for (const ch of order) if (w.channels[ch.name]) return { url: w.channels[ch.name], via: ch.name };
+  for (const t of [g.away, g.home]) if (w.teams[t.name]) return { url: w.teams[t.name], via: t.name };
+  return null;
+}
+async function teamGames() {
+  const sc = await scores(), w = loadWatch();
+  const games = (sc.games || []).filter(g => g.fav && g.state !== 'post').map(g => ({ ...g, link: linkFor(g, w) }));
+  games.sort((a, b) => ({ in: 0, pre: 1 }[a.state] - { in: 0, pre: 1 }[b.state]) || new Date(a.date) - new Date(b.date));
+  return { ok: true, games };
+}
+async function watchGame(id) {
+  const g = (await teamGames()).games.find(x => x.id === id);
+  if (!g || !g.link) return 'nolink';
+  const st = await state(); if (!st.ok) throw new Error('browser');
+  const same = u => { try { const a = new URL(u), b = new URL(g.link.url); return a.host === b.host && a.pathname === b.pathname; } catch (e) { return false; } };
+  const open = (await cdp('/json/list')).find(t => t.type === 'page' && same(t.url));
+  if (open) { tabGame.set(open.id, g.id); await switchTo(open.id); return 'switched'; }
+  const cur = lastTabs.find(t => t.active), wasFs = !!(cur && cur.fs);
+  const r = await fetch(CDP + '/json/new?' + encodeURI(g.link.url), { method: 'PUT' });
+  const t = await r.json();
+  tabGame.set(t.id, g.id);
+  await sleep(1500); await listTabs();
+  await switchTo(t.id);
+  if (wasFs) (async () => { for (const ms of [3000, 4000, 6000]) { await sleep(ms); if ((await doCmd('fullscreenOn', t.id).catch(() => '')) === 'on') break; } })();
+  return 'opened';
+}
+
+// ---------- web server ----------
+const FILES = { '/': ['remote.html', 'text/html; charset=utf-8'], '/index.html': ['remote.html', 'text/html; charset=utf-8'],
+  '/setup': ['setup.html', 'text/html; charset=utf-8'],
+  '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'], '/icon.png': ['icon.png', 'image/png'] };
+const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+const body = req => new Promise(r => { let s = ''; req.on('data', c => s += c); req.on('end', () => { try { r(JSON.parse(s || '{}')); } catch (e) { r({}); } }); });
+
+http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://x');
+  try {
+    if (req.method === 'GET' && FILES[u.pathname]) {
+      const [f, type] = FILES[u.pathname];
+      res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache' });
+      return fs.createReadStream(path.join(DIR, f)).pipe(res);
+    }
+    if (u.pathname === '/api/scores') return json(res, 200, await scores());
+    if (u.pathname === '/api/teams') return json(res, 200, await teamGames());
+    if (req.method === 'POST' && u.pathname === '/api/watch') { const b = await body(req); return json(res, 200, { ok: true, r: await watchGame(String(b.id)) }); }
+    if (req.method === 'GET' && u.pathname === '/api/setup') { const w = loadWatch(); await state(); const a = lastTabs.find(t => t.active); return json(res, 200, { ...w, tv: a ? { title: a.title, url: a.url } : null }); }
+    if (req.method === 'POST' && u.pathname === '/api/setup') {
+      const b = await body(req), w = loadWatch(), kind = b.kind === 'teams' ? 'teams' : 'channels';
+      if (!b.key) return json(res, 400, { ok: false });
+      if (b.remove) delete w[kind][b.key];
+      else { await state(); const a = lastTabs.find(t => t.active); const url = b.url || (a && a.url); if (!url) return json(res, 400, { ok: false, error: 'nothing on the TV' }); w[kind][b.key] = url; }
+      saveWatch(w); scoreCache.at = 0; return json(res, 200, { ok: true });
+    }
+    if (u.pathname === '/api/state') { lastPoll = Date.now(); return json(res, 200, await state()); }
+    if (u.pathname.startsWith('/api/thumb/')) {
+      const t = thumbs.get(decodeURIComponent(u.pathname.slice(11)));
+      if (!t) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'max-age=3600' }); return res.end(t.buf);
+    }
+    if (req.method === 'POST' && u.pathname === '/api/switch') { const b = await body(req); return json(res, 200, { ok: true, r: await switchTo(String(b.id)) }); }
+    if (req.method === 'POST' && u.pathname === '/api/do') {
+      const b = await body(req);
+      if (!ACT[b.cmd] && b.cmd !== 'volup' && b.cmd !== 'voldown') return json(res, 400, { ok: false });
+      return json(res, 200, { ok: true, r: await doCmd(b.cmd) });
+    }
+    res.writeHead(404); res.end('not found');
+  } catch (e) { json(res, 500, { ok: false, error: String(e.message || e) }); }
+}).listen(PORT, '0.0.0.0', () => {
+  const ips = Object.values(os.networkInterfaces()).flat().filter(a => a && a.family === 'IPv4' && !a.internal).map(a => a.address);
+  console.log('\n  TV Remote is running.');
+  console.log('  On the iPad, open Safari and go to:\n');
+  console.log('     http://' + os.hostname().toLowerCase() + '.local:' + PORT + '   (try this first: it stays the same)');
+  for (const ip of ips) console.log('     http://' + ip + ':' + PORT + '   (this one can change)');
+  console.log('\n  Then Share > Add to Home Screen. Leave this window open (minimise it is fine).\n');
+});

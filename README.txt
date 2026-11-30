@@ -1,0 +1,40 @@
+TV Remote: big-button remote on Mom's iPad for the TV laptop's browser
+=====================================================================
+
+ONE-TIME SETUP (on the TV laptop)
+1. Needs Node.js (LTS) from https://nodejs.org and Git from https://git-scm.com (skip what you have).
+2. Get the folder:  cd C:\Users\jonof\docs  then  git clone https://github.com/jonomf/tv-remote
+   (it updates itself: "Start TV Remote.bat" runs git pull each time it starts)
+3. Double-click "Start TV Remote.bat".
+   - It opens a separate fullscreen "TV" Chrome window (its own profile: sign in to
+     your streaming sites there once; they'll stay signed in).
+   - Windows Firewall will ask about Node.js: allow it on PRIVATE networks.
+   - The black window shows the iPad address, e.g. http://192.168.1.23:8777
+4. On the iPad: open that address in Safari > Share > Add to Home Screen ("TV Remote").
+   Tip: give the laptop a fixed IP (DHCP reservation in your router) so the icon keeps working.
+
+EVERY DAY
+- Run "Start TV Remote.bat", open the games as tabs in the TV window. That's it.
+- To start it automatically: Win+R > shell:startup > put a shortcut to the .bat there.
+
+HER TEAMS' "WATCH THIS GAME" BUTTONS
+- When one of her teams (Celtics, Knicks, Warriors, Patriots) has a game today, the remote shows it under
+  "Your teams" with a "Watch this game" button that opens it on YouTube TV and puts it on the TV.
+- Link each channel once: on the laptop open http://localhost:8777/setup . It lists today's games and their
+  channels. Open that channel LIVE on YouTube TV in the TV window, then tap "Save what's on the TV" next to it.
+  Saved links live in watch.json in this folder (keep it when you update the other files).
+- No link for a game's channel = her card says "This game isn't on your TV channels."
+- Scores: game tabs show the live score (from ESPN's free scoreboard). Change teams with set FAVS=... in the .bat.
+
+WHAT THE BUTTONS DO
+- Tap a game card: switches the TV to that tab. Only that tab plays sound (others muted).
+  If the old game was full screen, the new one goes full screen too.
+- Play/Pause, Back 10 sec, Go to live (jumps to the live edge after a pause),
+  Turn sound off/on (that tab), Full screen, Quieter/Louder (Windows volume).
+- Cards show a little picture of each game once it has been on the TV.
+
+NOTES
+- Chrome is used if installed, otherwise Edge. DevTools port 9222 only listens on the laptop itself.
+- Anyone on your Wi-Fi can use the remote page (no password); it can only switch tabs/play/pause/volume.
+- Settings: set THUMBS=0 to turn off the little pictures; AUTO_MUTE=0 before "node server.js" to stop muting the other tabs; PORT=xxxx to change port.
+- If a site's player ignores Play/Pause, the remote presses Space / F / M on that page instead.
