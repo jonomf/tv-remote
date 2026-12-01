@@ -10,7 +10,7 @@ Big-button iPad remote (for Jono's mom, Momma/Missy) that controls the TV laptop
 - Watch links: `watch.json` (gitignored, laptop-only) maps ESPN channel names (and team-name fallbacks) to YouTube TV URLs, saved by Jono on `/setup`.
 
 ## Files
-`server.js` · `remote.html` (her page) · `setup.html` (Jono's page) · `Start TV Remote.bat` (CRLF) · `manifest.webmanifest`, `icon.png` · `README.txt` (setup for Jono).
+`server.js` · `remote.html` (her page) · `setup.html` (Jono's page) · `Start TV Remote.bat` (CRLF) · `manifest.webmanifest`, `icon.png` (iPad) · `tv-remote.ico` (Windows taskbar shortcut, launched as `cmd.exe /c "...\Start TV Remote.bat"`) · `README.txt` (setup for Jono).
 
 ## Her page rules (same as Momma Dash)
 Garden look (pastel pink + mint, Fraunces + Nunito Sans), light. Literal labels, second person, warm tone, big tap targets (iPad portrait 820 / landscape 1180, controls must stay reachable in portrait). Jono is "Jono".

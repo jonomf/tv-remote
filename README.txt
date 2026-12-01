@@ -15,7 +15,11 @@ ONE-TIME SETUP (on the TV laptop)
 
 EVERY DAY
 - Run "Start TV Remote.bat", open the games as tabs in the TV window. That's it.
-- To start it automatically: Win+R > shell:startup > put a shortcut to the .bat there.
+- Taskbar shortcut: right-click the desktop > New > Shortcut, target:
+      cmd.exe /c "C:\Users\jonof\docs\tv-remote\Start TV Remote.bat"
+  (cmd.exe /c is what lets Windows pin a .bat to the taskbar). Name it "TV Remote", then
+  Properties > Change Icon > Browse > tv-remote.ico in this folder. Right-click it > Pin to taskbar.
+- To start it automatically: Win+R > shell:startup > put a copy of that shortcut there.
 
 HER TEAMS' "WATCH THIS GAME" BUTTONS
 - When one of her teams (Celtics, Knicks, Warriors, Patriots) has a game today, the remote shows it under
