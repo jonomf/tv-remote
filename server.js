@@ -233,21 +233,42 @@ async function teamGames() {
   games.sort((a, b) => ({ in: 0, pre: 1 }[a.state] - { in: 0, pre: 1 }[b.state]) || new Date(a.date) - new Date(b.date));
   return { ok: true, games };
 }
-async function watchGame(id) {
+// Jump to the live edge, or back to the game's start time (as far as the stream's rewind window allows).
+// Retries while the player loads. Returns 'ok', 'earliest' (couldn't go back that far) or 'novideo'.
+async function seekGame(tabId, mode, gameDate) {
+  const ago = mode === 'start' ? Math.max(0, (Date.now() - Date.parse(gameDate)) / 1000) : 0;
+  const expr = `(()=>{const s=V.seekable;if(!s||!s.length)return 'wait';const end=s.end(s.length-1),st=s.start(0);if(!isFinite(end)||end<=0)return 'wait';const want=end-${mode === 'start' ? ago : 3};V.currentTime=Math.max(st,want);if(V.paused)V.play()?.catch?.(()=>{});return want<st?'earliest':'ok'})()`;
+  for (let i = 0; i < 12; i++) {
+    await state();
+    const t = lastTabs.find(x => x.id === tabId);
+    if (t && t.video) {
+      const r = await tabs.get(tabId).evalIn(`(()=>{const V=${BEST}();if(!V)return 'wait';return ${expr}})()`, t._s, true).catch(() => 'wait');
+      if (r && r !== 'wait') return r;
+    }
+    await sleep(2000);
+  }
+  return 'novideo';
+}
+
+async function watchGame(id, mode) {
   const g = (await teamGames()).games.find(x => x.id === id);
   if (!g || !g.link) return 'nolink';
   const st = await state(); if (!st.ok) throw new Error('browser');
   const same = u => { try { const a = new URL(u), b = new URL(g.link.url); return a.host === b.host && a.pathname === b.pathname; } catch (e) { return false; } };
   const open = (await cdp('/json/list')).find(t => t.type === 'page' && same(t.url));
-  if (open) { tabGame.set(open.id, g.id); await switchTo(open.id); return 'switched'; }
-  const cur = lastTabs.find(t => t.active), wasFs = !!(cur && cur.fs);
-  const r = await fetch(CDP + '/json/new?' + encodeURI(g.link.url), { method: 'PUT' });
-  const t = await r.json();
-  tabGame.set(t.id, g.id);
-  await sleep(1500); await listTabs();
-  await switchTo(t.id);
-  if (wasFs) (async () => { for (const ms of [3000, 4000, 6000]) { await sleep(ms); if ((await doCmd('fullscreenOn', t.id).catch(() => '')) === 'on') break; } })();
-  return 'opened';
+  let tabId;
+  if (open) { tabId = open.id; tabGame.set(tabId, g.id); await switchTo(tabId); }
+  else {
+    const cur = lastTabs.find(t => t.active), wasFs = !!(cur && cur.fs);
+    const r = await fetch(CDP + '/json/new?' + encodeURI(g.link.url), { method: 'PUT' });
+    tabId = (await r.json()).id;
+    tabGame.set(tabId, g.id);
+    await sleep(1500); await listTabs();
+    await switchTo(tabId);
+    if (wasFs) (async () => { for (const ms of [3000, 4000, 6000]) { await sleep(ms); if ((await doCmd('fullscreenOn', tabId).catch(() => '')) === 'on') break; } })();
+  }
+  if (mode === 'start' || mode === 'live') return seekGame(tabId, mode, g.date);
+  return 'ok';
 }
 
 // ---------- web server ----------
@@ -267,7 +288,7 @@ http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/scores') return json(res, 200, await scores());
     if (u.pathname === '/api/teams') return json(res, 200, await teamGames());
-    if (req.method === 'POST' && u.pathname === '/api/watch') { const b = await body(req); return json(res, 200, { ok: true, r: await watchGame(String(b.id)) }); }
+    if (req.method === 'POST' && u.pathname === '/api/watch') { const b = await body(req); return json(res, 200, { ok: true, r: await watchGame(String(b.id), b.mode) }); }
     if (req.method === 'GET' && u.pathname === '/api/setup') { const w = loadWatch(); await state(); const a = lastTabs.find(t => t.active); return json(res, 200, { ...w, tv: a ? { title: a.title, url: a.url } : null }); }
     if (req.method === 'POST' && u.pathname === '/api/setup') {
       const b = await body(req), w = loadWatch(), kind = b.kind === 'teams' ? 'teams' : 'channels';

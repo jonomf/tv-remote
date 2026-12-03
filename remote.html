@@ -26,29 +26,29 @@ h2{font:600 26px/1.2 var(--f-head);margin:0 0 12px}
 .now{color:var(--mut);font-size:20px;margin:4px 0 20px;min-height:27px}
 .now b{color:var(--ink)}
 .layout{display:grid;gap:22px}
-@media(min-width:1000px){.layout{grid-template-columns:1fr 430px;align-items:start}.ctl{position:sticky;top:18px}}
+@media(min-width:1000px){.layout{grid-template-columns:1fr 360px;align-items:start}.ctl{position:sticky;top:18px}}
 
 /* tab cards */
-.tabs{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
+.tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:18px}
 .card{all:unset;display:flex;flex-direction:column;background:#fff;border:3px solid var(--line-pink);border-radius:var(--r);overflow:hidden;box-shadow:0 4px 0 var(--card-shadow);cursor:pointer;min-height:44px;transition:transform .12s}
 .card:active{transform:scale(.97)}
 .card.on{border-color:var(--sage);box-shadow:0 4px 0 var(--leaf),0 0 0 4px var(--leaf)}
 .pic{aspect-ratio:16/9;background:linear-gradient(135deg,var(--blush),var(--leaf));display:grid;place-items:center;position:relative;overflow:hidden}
 .pic img.th{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .pic img.fav{width:56px;height:56px;border-radius:12px;background:#fff;padding:6px}
-.badge{position:absolute;left:10px;top:10px;background:var(--on-bg);color:var(--on-ink);font-weight:700;font-size:16px;padding:5px 12px;border-radius:999px;box-shadow:0 2px 6px rgba(0,0,0,.15)}
-.cap{padding:12px 14px 14px}
-.cap b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:700;font-size:20px;line-height:1.25}
+.badge{position:absolute;left:12px;top:12px;font-size:19px!important;background:var(--on-bg);color:var(--on-ink);font-weight:700;font-size:16px;padding:5px 12px;border-radius:999px;box-shadow:0 2px 6px rgba(0,0,0,.15)}
+.cap{padding:14px 18px 18px}
+.cap b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:700;font-size:24px;line-height:1.25}
 .cap span{color:var(--mut);font-size:16px}
 .empty{background:var(--panel-pink);border:2px dashed var(--line-pink);border-radius:var(--r);padding:26px;font-size:21px;text-align:center}
 
 /* controls */
 .ctl{background:var(--panel);border:2px solid var(--leaf);border-radius:var(--r);padding:18px}
-.row{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
-.btn{all:unset;display:flex;align-items:center;justify-content:center;gap:12px;min-height:92px;padding:0 14px;border-radius:var(--r);background:#fff;border:3px solid var(--line-pink);box-shadow:0 4px 0 var(--card-shadow);font:700 22px/1.15 var(--f-body);color:var(--ink);text-align:center;cursor:pointer;transition:transform .1s}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.btn{all:unset;display:flex;align-items:center;justify-content:center;gap:12px;min-height:78px;padding:0 12px;border-radius:var(--r);background:#fff;border:3px solid var(--line-pink);box-shadow:0 4px 0 var(--card-shadow);font:700 20px/1.15 var(--f-body);color:var(--ink);text-align:center;cursor:pointer;transition:transform .1s}
 .btn:active{transform:translateY(3px);box-shadow:0 1px 0 var(--card-shadow)}
 .btn svg{flex:none;width:34px;height:34px}
-.btn.big{min-height:130px;width:100%;box-sizing:border-box;font-size:30px;background:var(--on-bg);border-color:var(--on-bg);color:var(--on-ink);box-shadow:0 5px 0 #2f6b45}
+.btn.big{min-height:108px;width:100%;box-sizing:border-box;font-size:30px;background:var(--on-bg);border-color:var(--on-bg);color:var(--on-ink);box-shadow:0 5px 0 #2f6b45}
 .btn.big svg{width:52px;height:52px}
 .btn[disabled]{opacity:.45}
 .lab{font-weight:700;color:var(--mut);font-size:16px;margin:20px 2px -4px;letter-spacing:.02em}
@@ -59,9 +59,9 @@ h2{font:600 26px/1.2 var(--f-head);margin:0 0 12px}
 .off.show{display:block}
 
 /* scores */
-.tsc{margin-top:8px;font-weight:700;font-size:22px;color:var(--on-bg)}
-.tsc small{font-weight:600;font-size:16px;color:var(--mut)}
-#teamsec{margin-bottom:26px}
+.tsc{margin-top:8px;font-weight:700;font-size:30px;color:var(--on-bg)}
+.tsc small{display:block;font-weight:600;font-size:18px;color:var(--mut)}
+#teamsec{margin-top:28px}
 .teams{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
 .tg{background:var(--panel-pink);border:3px solid var(--line-pink);border-radius:var(--r);padding:14px 16px;box-shadow:0 4px 0 var(--card-shadow)}
 .tg.ontv{border-color:var(--sage);box-shadow:0 4px 0 var(--leaf)}
@@ -78,6 +78,40 @@ h2{font:600 26px/1.2 var(--f-head);margin:0 0 12px}
 .tm .sc{font-weight:700;font-size:24px;min-width:36px;text-align:right}
 .tm.lost{color:var(--mut)}.tm.lost b{font-weight:600}
 .gtv{margin-top:8px;font-size:16px;font-weight:700;color:var(--on-bg)}
+
+/* her team is playing now */
+#hero{margin-bottom:22px}
+.hero{background:linear-gradient(135deg,var(--blush),var(--leaf));border:3px solid var(--sage);border-radius:var(--r);padding:20px 22px;box-shadow:0 5px 0 var(--leaf);margin-bottom:14px}
+.hero h3{font:600 30px/1.2 var(--f-head);margin:0 0 6px}
+.hero .hs{font-size:22px;font-weight:700}
+.hero .hs small{font-weight:600;color:var(--mut);font-size:18px}
+.hero .watch{min-height:120px;font-size:32px;margin-top:16px;border-radius:var(--r)}
+.hero .watch svg{width:44px;height:44px}
+/* live or from the start? */
+.sheet{position:fixed;inset:0;background:rgba(46,42,48,.45);display:none;align-items:center;justify-content:center;z-index:6;padding:20px}
+.sheet.show{display:flex}
+.sheet .box{background:var(--bg);border-radius:var(--r);padding:26px;width:min(620px,100%);box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.sheet h3{font:600 30px/1.2 var(--f-head);margin:0 0 4px}
+.sheet .sub{color:var(--mut);font-size:19px;margin-bottom:18px}
+.choice{all:unset;display:block;width:100%;box-sizing:border-box;margin-top:14px;padding:20px 24px;border-radius:var(--r);background:var(--on-bg);color:var(--on-ink);cursor:pointer;box-shadow:0 5px 0 #2f6b45}
+.choice b{display:block;font:700 30px/1.2 var(--f-body)}
+.choice span{font-size:19px;opacity:.9}
+.choice.alt{background:#fff;color:var(--ink);border:3px solid var(--line-pink);box-shadow:0 5px 0 var(--card-shadow)}
+.choice:active{transform:translateY(3px)}
+.never{all:unset;display:block;margin:18px auto 0;font-size:20px;font-weight:700;color:var(--mut);padding:12px 20px;cursor:pointer;text-align:center}
+
+/* portrait: controls become a bar along the bottom so the games get the screen */
+@media(max-width:999px){
+  body{padding-bottom:calc(140px + env(safe-area-inset-bottom))}
+  .ctl{position:fixed;left:0;right:0;bottom:0;z-index:4;border-radius:22px 22px 0 0;border-width:2px 0 0;display:grid;grid-template-columns:1.5fr repeat(6,1fr);gap:8px;padding:10px 10px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px rgba(46,42,48,.08)}
+  .ctl .row{display:contents}
+  .ctl .lab{display:none}
+  .ctl .btn{flex-direction:column;gap:6px;min-height:96px;padding:6px 4px;font-size:16px;margin:0}
+  .ctl .btn svg{width:30px;height:30px}
+  .ctl .btn.big{min-height:96px;font-size:22px}
+  .ctl .btn.big svg{width:38px;height:38px}
+  .msg{bottom:calc(130px + env(safe-area-inset-bottom))}
+}
 </style>
 </head>
 <body>
@@ -90,12 +124,13 @@ h2{font:600 26px/1.2 var(--f-head);margin:0 0 12px}
 
 <div class="layout">
   <section>
+    <div id="hero"></div>
+    <h2>Pick what to watch</h2>
+    <div class="tabs" id="tabs"></div>
     <div id="teamsec" hidden>
       <h2>Your teams</h2>
       <div class="teams" id="teams"></div>
     </div>
-    <h2>Pick what to watch</h2>
-    <div class="tabs" id="tabs"></div>
   </section>
 
   <section class="ctl">
@@ -115,6 +150,13 @@ h2{font:600 26px/1.2 var(--f-head);margin:0 0 12px}
     </div>
   </section>
 </div>
+<div class="sheet" id="sheet"><div class="box">
+  <h3>How do you want to watch?</h3>
+  <div class="sub" id="sheetsub"></div>
+  <button class="choice" data-mode="live"><b>Watch live</b><span>What's happening right now</span></button>
+  <button class="choice alt" data-mode="start"><b>From the start</b><span>Begin at the start of the game</span></button>
+  <button class="never" data-mode="">Never mind</button>
+</div></div>
 <div class="msg" id="msg"></div>
 
 <script>
@@ -234,30 +276,60 @@ function lineScore(g) {
   if (g.state === 'pre') return `${esc(g.away.name)} at ${esc(g.home.name)} <small>${status(g)}</small>`;
   return `${esc(g.away.abbr)} ${esc(g.away.score)} – ${esc(g.home.abbr)} ${esc(g.home.score)} <small>${status(g)}</small>`;
 }
+function favName(g) { return (g.home.fav ? g.home : g.away).name; }
 function renderTeams(tabs, act) {
-  const sec = $('teamsec');
-  if (!tg || !tg.games || !tg.games.length) { sec.hidden = true; return; }
+  const sec = $('teamsec'), games = (tg && tg.games) || [];
+  const onTvId = act && matchGame(act) ? matchGame(act).id : null;
+  // big "your team is playing now" panels
+  const live = games.filter(g => g.state === 'in' && g.link && g.id !== onTvId);
+  const hero = live.map(g => `<div class="hero">
+      <h3>Your ${esc(favName(g))} are playing now!</h3>
+      <div class="hs">${esc(g.away.name)} ${esc(g.away.score)} – ${esc(g.home.name)} ${esc(g.home.score)} <small>${status(g)}</small></div>
+      <button class="watch" data-game="${esc(g.id)}" data-live="1">${IC.play}Watch the ${esc(favName(g))} game</button></div>`).join('');
+  if (hero !== renderTeams.h) { $('hero').innerHTML = hero; renderTeams.h = hero; }
+  // the rest: games coming up, the one on the TV, ones without a link
+  const rest = games.filter(g => !live.includes(g) && g.id !== onTvId);
+  if (!rest.length) { sec.hidden = true; return; }
   sec.hidden = false;
-  const html = tg.games.map(g => {
-    const onTv = act && matchGame(act) && matchGame(act).id === g.id;
+  const html = rest.map(g => {
+    const onTv = g.id === onTvId;
     const row = tm => `<div class="tm">${tm.logo ? `<img src="${esc(tm.logo)}" alt="" onerror="this.style.visibility='hidden'">` : ''}<b>${esc(tm.name)}</b><span class="sc">${g.state === 'pre' ? '' : esc(tm.score)}</span></div>`;
     return `<div class="tg${onTv ? ' ontv' : ''}">
       <div class="gst">${g.state === 'in' ? '<span class="live">Live</span>' : ''}<span>${status(g)}</span></div>
       ${row(g.away)}${row(g.home)}
       ${onTv ? '<div class="gtv">On the TV now</div>'
-        : g.link ? `<button class="watch" data-game="${esc(g.id)}">${IC.play}Watch this game</button>`
+        : g.link ? `<button class="watch" data-game="${esc(g.id)}"${g.state === 'in' ? ' data-live="1"' : ''}>${IC.play}Watch this game</button>`
         : '<div class="nolink">This game isn\'t on your TV channels.</div>'}</div>`;
   }).join('');
   if (html !== lastTeams) { $('teams').innerHTML = html; lastTeams = html; }
 }
-$('teams').addEventListener('click', async e => {
-  const b = e.target.closest('[data-game]'); if (!b) return;
-  toast('Putting the game on the TV…');
+let asking = null;
+async function watch(id, mode) {
+  toast(mode === 'start' ? 'Starting the game from the beginning…' : 'Putting the game on the TV…');
   try {
-    const r = await post('/api/watch', { id: b.dataset.game });
+    const r = await post('/api/watch', { id, mode });
     if (!r.ok || r.r === 'nolink') throw 0;
+    if (r.r === 'earliest') toast('Started as early as this channel goes back');
+    else toast(mode === 'start' && r.r === 'ok' ? 'Playing from the start. Enjoy!' : 'Enjoy the game!');
   } catch (e) { toast("That didn't work. Try again?"); }
   setTimeout(load, 800);
+}
+function onWatch(e) {
+  const b = e.target.closest('[data-game]'); if (!b) return;
+  if (!b.dataset.live) return watch(b.dataset.game, '');
+  asking = b.dataset.game;
+  const g = tg.games.find(x => x.id === asking);
+  $('sheetsub').textContent = g ? `${g.away.name} at ${g.home.name} · ${status(g)}` : '';
+  $('sheet').classList.add('show');
+}
+$('teams').addEventListener('click', onWatch);
+$('hero').addEventListener('click', onWatch);
+$('sheet').addEventListener('click', e => {
+  const c = e.target.closest('[data-mode]');
+  if (!c && e.target !== $('sheet')) return;
+  $('sheet').classList.remove('show');
+  if (c && c.dataset.mode && asking) watch(asking, c.dataset.mode);
+  asking = null;
 });
 loadScores(); setInterval(loadScores, 30000);
 

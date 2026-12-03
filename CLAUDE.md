@@ -13,7 +13,7 @@ Big-button iPad remote (for Jono's mom, Momma/Missy) that controls the TV laptop
 `server.js` · `remote.html` (her page) · `setup.html` (Jono's page) · `Start TV Remote.bat` (CRLF) · `manifest.webmanifest`, `icon.png` (iPad) · `tv-remote.ico` (Windows taskbar shortcut, launched as `cmd.exe /c "...\Start TV Remote.bat"`) · `README.txt` (setup for Jono).
 
 ## Her page rules (same as Momma Dash)
-Garden look (pastel pink + mint, Fraunces + Nunito Sans), light. Literal labels, second person, warm tone, big tap targets (iPad portrait 820 / landscape 1180, controls must stay reachable in portrait). Jono is "Jono".
+Garden look (pastel pink + mint, Fraunces + Nunito Sans), light. Literal labels, second person, warm tone, big tap targets (iPad portrait 820 / landscape 1180). The game tabs get most of the screen: landscape = games left, slim controls column right; portrait = controls are a fixed bar along the bottom. A live game of her teams gets a big "Watch the X game" panel, which asks "Watch live" / "From the start" (server `seekGame`: live edge, or back to ESPN's start time, clamped to the stream's rewind window). Jono is "Jono".
 
 ## Testing
 Headless `google-chrome --remote-debugging-port=9222` with local test pages (canvas.captureStream video, one inside a cross-origin iframe at 127.0.0.2), run `server.js`, drive `remote.html` with Playwright at 820×1180 and 1180×820.
