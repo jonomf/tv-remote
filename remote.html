@@ -141,6 +141,7 @@ h2{font:600 26px/1.2 var(--f-head);margin:0 0 12px}
 .bstat.over{background:var(--blush)}
 .bstat .bline{display:block;color:var(--ink);font:800 clamp(34px,5.4vw,56px)/1.15 var(--f-body)}
 .bstat .sm{display:block;margin-top:6px;font-size:clamp(20px,2.6vw,26px);color:var(--mut);font-weight:600}
+.tabs[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -156,7 +157,6 @@ h2{font:600 26px/1.2 var(--f-head);margin:0 0 12px}
   <section>
     <div id="board"></div>
     <div id="hero"></div>
-    <h2>Pick what to watch</h2>
     <div class="tabs" id="tabs"></div>
     <div id="teamsec" hidden>
       <h2>Your teams</h2>
@@ -234,6 +234,7 @@ function render() {
     return `<button class="card${on ? ' on' : ''}" data-id="${esc(t.id)}"><div class="pic">${pic}${on ? '<span class="badge">On the TV now</span>' : ''}</div><div class="cap"><b>${esc(t.title)}</b><span>${esc(t.host)}</span>${(g => g ? `<div class="tsc">${lineScore(g)}</div>` : '')(matchGame(t))}</div></button>`;
   }).join('') : '<div class="empty">Nothing is open on the TV yet.</div>';
   if (html !== lastHtml) { $('tabs').innerHTML = html; lastHtml = html; }
+  $('tabs').hidden = tabs.length === 1;   // one game open: the scoreboard says it all, no tile needed
 
   const paused = act ? act.paused !== false : true;
   $('pp').innerHTML = paused ? IC.play + 'Play' : IC.pause + 'Pause';
