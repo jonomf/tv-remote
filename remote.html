@@ -158,10 +158,7 @@ h2{font:600 26px/1.2 var(--f-head);margin:0 0 12px}
     <div id="board"></div>
     <div id="hero"></div>
     <div class="tabs" id="tabs"></div>
-    <div id="teamsec" hidden>
-      <h2>Your teams</h2>
-      <div class="teams" id="teams"></div>
-    </div>
+    <div class="teams" id="teams" hidden></div>
   </section>
 
   <section class="ctl">
@@ -374,7 +371,7 @@ function renderBoard(act) {
 }
 
 function renderTeams(tabs, act) {
-  const sec = $('teamsec'), games = (tg && tg.games) || [];
+  const games = (tg && tg.games) || [];
   const onTvId = act && matchGame(act) ? matchGame(act).id : null;
   // big "your team is playing now" panels
   const live = games.filter(g => g.state === 'in' && g.link && g.id !== onTvId);
@@ -383,21 +380,8 @@ function renderTeams(tabs, act) {
       <div class="hs">${esc(g.away.name)} ${esc(g.away.score)} – ${esc(g.home.name)} ${esc(g.home.score)} <small>${status(g)}</small></div>
       <button class="watch" data-game="${esc(g.id)}" data-live="1">${IC.play}Watch the ${esc(favName(g))} game</button>${viaLine(g)}</div>`).join('');
   if (hero !== renderTeams.h) { $('hero').innerHTML = hero; renderTeams.h = hero; }
-  // the rest: games coming up, the one on the TV, ones without a link
-  const rest = games.filter(g => !live.includes(g) && g.id !== onTvId);
-  if (!rest.length) { sec.hidden = true; return; }
-  sec.hidden = false;
-  const html = rest.map(g => {
-    const onTv = g.id === onTvId;
-    const row = tm => `<div class="tm">${tm.logo ? `<img src="${esc(tm.logo)}" alt="" onerror="this.style.visibility='hidden'">` : ''}<b>${esc(tm.name)}</b><span class="sc">${g.state === 'pre' ? '' : esc(tm.score)}</span></div>`;
-    return `<div class="tg${onTv ? ' ontv' : ''}">
-      <div class="gst">${g.state === 'in' ? '<span class="live">Live</span>' : ''}<span>${status(g)}</span></div>
-      ${row(g.away)}${row(g.home)}
-      ${onTv ? '<div class="gtv">On the TV now</div>'
-        : g.link ? `<button class="watch" data-game="${esc(g.id)}"${g.state === 'in' ? ' data-live="1"' : ''}>${IC.play}Watch this game</button>${viaLine(g)}`
-        : noLink(g)}</div>`;
-  }).join('');
-  if (html !== lastTeams) { $('teams').innerHTML = html; lastTeams = html; }
+  // Games that haven't started (or that she can't watch) aren't listed: she can't switch to them.
+  // They show up as a big panel above once they're live.
 }
 let asking = null;
 async function watch(id, mode) {
