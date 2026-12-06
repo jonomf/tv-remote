@@ -150,19 +150,36 @@ async function key(tab, k) {
 // videos the player swaps in.
 const muteWant = new Map();   // tab id -> true (keep silent) / false
 const userMuted = new Set();  // tabs she muted herself with the button (stay muted when she switches back)
-const muteJs = on => `(()=>{window.__tvrMute=${on};
-  if(!window.__tvrDoc){window.__tvrDoc=1;const f=e=>{const v=e.target;if(window.__tvrMute&&v&&(v.tagName==='VIDEO'||v.tagName==='AUDIO')&&!v.muted){v.muted=true;v.__tvrSet=1}};
-    for(const ev of ['play','playing','loadstart','loadeddata','volumechange'])document.addEventListener(ev,f,true)}
-  for(const v of document.querySelectorAll('video,audio')){
-    if(!v.__tvrL){v.__tvrL=1;v.addEventListener('volumechange',()=>{if(window.__tvrMute&&!v.muted)v.muted=true})}
-    if(${on}){if(!v.muted){v.muted=true;v.__tvrSet=1}}
-    else if(v.__tvrSet){v.muted=false;v.__tvrSet=0}
-  }return 1})()`;
+// In every frame we take over the media elements' muted/volume/play (main world, via Runtime.evaluate):
+// while a tab should be silent, the site can still "set" muted=false or volume=1 (it reads back its own
+// value, so the player doesn't fight), but the real element stays muted at volume 0. Turning sound back
+// on restores exactly what the site last asked for.
+const muteJs = on => `(()=>{
+  if(!window.__tvrHook){window.__tvrHook=1;
+    const P=HTMLMediaElement.prototype,dm=Object.getOwnPropertyDescriptor(P,'muted'),dv=Object.getOwnPropertyDescriptor(P,'volume'),play=P.play;
+    const real=v=>{if(!('__tvrM' in v))v.__tvrM=dm.get.call(v);if(!('__tvrV' in v))v.__tvrV=dv.get.call(v);
+      dm.set.call(v,!!window.__tvrMute||v.__tvrM);dv.set.call(v,window.__tvrMute?0:v.__tvrV)};
+    Object.defineProperty(P,'muted',{configurable:true,enumerable:true,get(){return '__tvrM' in this?this.__tvrM:dm.get.call(this)},set(x){if(!('__tvrV' in this))this.__tvrV=dv.get.call(this);this.__tvrM=!!x;real(this)}});
+    Object.defineProperty(P,'volume',{configurable:true,enumerable:true,get(){return '__tvrV' in this?this.__tvrV:dv.get.call(this)},set(x){if(!('__tvrM' in this))this.__tvrM=dm.get.call(this);this.__tvrV=+x;real(this)}});
+    P.play=function(){if(window.__tvrMute)real(this);return play.apply(this,arguments)};
+    const f=e=>{const v=e.target;if(v instanceof HTMLMediaElement&&window.__tvrMute&&(!dm.get.call(v)||dv.get.call(v)>0))real(v)};
+    for(const ev of ['play','playing','loadstart','loadeddata','volumechange','timeupdate'])document.addEventListener(ev,f,true);
+    window.__tvrReal=real;
+    window.__tvrState=()=>[...document.querySelectorAll('video,audio')].map(v=>(dm.get.call(v)||dv.get.call(v)===0)?'silent':'SOUND');  // for testing
+  }
+  window.__tvrMute=${on};
+  const all=[],walk=r=>{for(const e of r.querySelectorAll('*')){if(e instanceof HTMLMediaElement)all.push(e);if(e.shadowRoot)walk(e.shadowRoot)}};walk(document);
+  for(const v of all)window.__tvrReal(v);
+  return all.length})()`;
 async function applyMute(id) {
   const tab = tabs.get(id); if (!tab || tab.dead) return;
   await tab.ready; await tab.evalAll(muteJs(!!muteWant.get(id)));
 }
-setInterval(() => { for (const [id, on] of muteWant) if (on) applyMute(id).catch(() => {}); }, 1500);
+setInterval(async () => {
+  if (![...muteWant.values()].some(Boolean)) return;
+  await listTabs().catch(() => {});   // reconnect to tabs whose connection dropped, even with the remote closed
+  for (const [id, on] of muteWant) if (on) applyMute(id).catch(() => {});
+}, 1500);
 
 async function doCmd(cmd, id) {
   if (cmd === 'volup' || cmd === 'voldown') return volume(cmd === 'volup' ? 175 : 174, 5);
