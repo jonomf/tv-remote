@@ -308,7 +308,14 @@ function status(g) {
   if (g.state === 'post') return 'Final';
   if (g.state === 'pre') {
     const d = new Date(g.date), today = new Date().toDateString() === d.toDateString();
-    return 'Starts ' + (today ? '' : d.toLocaleDateString([], { weekday: 'long' }) + ' ') + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const mins = Math.round((d - Date.now()) / 60000);
+    if (mins <= 0) return 'Starting any minute now';
+    if (today || mins < 12 * 60) {   // count down: "Starts in 6 minutes", "Starts in 1 hour and 20 minutes"
+      const h = Math.floor(mins / 60), m = mins % 60, pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+      return 'Starts in ' + (h ? pl(h, 'hour') + (m ? ' and ' + pl(m, 'minute') : '') : pl(m, 'minute'));
+    }
+    const tmr = new Date(); tmr.setDate(tmr.getDate() + 1);
+    return 'Starts ' + (tmr.toDateString() === d.toDateString() ? 'tomorrow' : d.toLocaleDateString([], { weekday: 'long' })) + ' at ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   }
   if (/half/i.test(g.detail)) return 'Halftime';
   if (g.sport === 'baseball' || /end|delay|ot/i.test(g.detail)) return g.detail;
