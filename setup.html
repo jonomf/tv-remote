@@ -32,6 +32,14 @@ button.ghost{background:#fff;color:var(--on-bg)}
   <div style="margin-top:10px"><span class="mut">On the TV now:</span> <b id="tvt">…</b><br><code id="tvu"></code></div>
 </div>
 
+<h2>This computer</h2>
+<div class="box">
+  <label>Name she sees in the remote's "TV computer" switcher:<br>
+  <input id="pcname" style="font:600 18px system-ui;padding:10px;border-radius:10px;border:2px solid var(--leaf);margin-top:8px;width:min(360px,100%)" placeholder="e.g. TV laptop">
+  <button id="savename">Save name</button></label>
+  <div id="others" class="mut" style="margin-top:10px"></div>
+</div>
+
 <h2>Today's games for her teams</h2>
 <div id="games" class="mut">Loading…</div>
 
@@ -60,6 +68,17 @@ async function load() {
   $('saved').innerHTML = all.length ? all.map(([k, key]) => row(k, key, w[k][key], (k === 'teams' ? 'Team: ' : 'Channel: ') + key)).join('') : 'None yet.';
 }
 document.addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (b) post({ kind: b.dataset.k, key: b.dataset.key, remove: !!b.dataset.rm }); });
+async function loadPcs() {
+  const { servers } = await fetch('/api/servers').then(r => r.json());
+  const me = servers.find(x => x.here);
+  if (document.activeElement !== $('pcname')) $('pcname').value = me ? me.name : '';
+  const others = servers.filter(x => !x.here);
+  $('others').innerHTML = others.length ? 'Other TV computers found: ' + others.map(x => `<b>${esc(x.name)}</b> (${x.online ? 'on' : 'off'}) <button class="ghost" data-forget="${esc(x.id)}" style="min-height:34px;padding:4px 10px">Forget</button>`).join(' ')
+    : 'No other TV computers found yet. Start the TV Remote on another computer on this Wi-Fi and it shows up here within a few seconds.';
+}
+$('savename').onclick = async () => { await fetch('/api/name', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: $('pcname').value }) }); loadPcs(); };
+document.addEventListener('click', async e => { const b = e.target.closest('[data-forget]'); if (b) { await fetch('/api/forget', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: b.dataset.forget }) }); loadPcs(); } });
+loadPcs();
 load();
 </script>
 </body>

@@ -271,16 +271,86 @@ async function watchGame(id, mode) {
   return 'ok';
 }
 
+// ---------- other TV computers (each server announces itself on the Wi-Fi) ----------
+// UDP broadcast on DISCOVERY_PORT; computers heard are remembered in known.json so the remote can show
+// "turned off" ones too. Online status is double-checked over HTTP (/api/ping), which also covers
+// networks that drop broadcasts. PEERS=name1,name2 adds computers by name if discovery can't see them.
+const dgram = require('dgram'), crypto = require('crypto');
+const SETTINGS_FILE = path.join(DIR, 'settings.json'), KNOWN_FILE = path.join(DIR, 'known.json');
+const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return d; } };
+const settings = readJson(SETTINGS_FILE, {});
+if (!settings.id) { settings.id = crypto.randomUUID(); fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2)); }
+const ME = () => ({ app: 'tv-remote', id: settings.id, name: settings.name || os.hostname(), host: os.hostname().toLowerCase() + '.local', port: PORT });
+const known = readJson(KNOWN_FILE, {});          // id -> {name, host, port, ip, seen}
+const online = new Map();                         // id -> last time it answered
+const saveKnown = () => { try { fs.writeFileSync(KNOWN_FILE, JSON.stringify(known, null, 2)); } catch (e) {} };
+function remember(p, ip) {
+  if (!p || p.app !== 'tv-remote' || !p.id || p.id === settings.id) return;
+  const old = known[p.id], changed = !old || old.name !== p.name || old.host !== p.host || old.port !== p.port || old.ip !== ip;
+  known[p.id] = { name: String(p.name).slice(0, 60), host: String(p.host), port: +p.port || 8777, ip, seen: Date.now() };
+  online.set(p.id, Date.now());
+  if (changed) saveKnown();
+}
+const DISC_PORT = +process.env.DISCOVERY_PORT || 8778;
+const disc = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+function bcastAddrs() {
+  const out = new Set(['255.255.255.255']);
+  for (const a of Object.values(os.networkInterfaces()).flat()) {
+    if (!a || a.family !== 'IPv4' || a.internal || !a.netmask) continue;
+    const ip = a.address.split('.').map(Number), m = a.netmask.split('.').map(Number);
+    out.add(ip.map((x, i) => (x & m[i]) | (~m[i] & 255)).join('.'));
+  }
+  return [...out];
+}
+function announce(hello) {
+  const b = Buffer.from(JSON.stringify({ ...ME(), hello: !!hello }));
+  for (const addr of bcastAddrs()) disc.send(b, DISC_PORT, addr, () => {});
+}
+disc.on('message', (m, r) => { let p; try { p = JSON.parse(m); } catch (e) { return; } remember(p, r.address); if (p.hello && p.id !== settings.id) announce(false); });
+disc.on('error', e => console.log('  (Finding other TV computers is off: ' + e.message + ')'));
+disc.bind(DISC_PORT, () => { try { disc.setBroadcast(true); } catch (e) {} announce(true); setInterval(() => announce(false), 5000); });
+
+async function ping(host, port) {
+  const r = await fetch(`http://${host}:${port}/api/ping`, { signal: AbortSignal.timeout(2500) });
+  return r.json();
+}
+async function checkPeers() {
+  for (const n of (process.env.PEERS || '').split(',').map(x => x.trim()).filter(Boolean)) {
+    const host = n.includes('.') ? n : n.toLowerCase() + '.local';
+    try { const p = await ping(host, PORT); remember(p, host); } catch (e) {}
+  }
+  await Promise.all(Object.entries(known).map(async ([id, k]) => {
+    for (const h of [k.host, k.ip]) { try { const p = await ping(h, k.port); if (p.id === id) { online.set(id, Date.now()); return; } } catch (e) {} }
+  }));
+}
+setInterval(checkPeers, 15000); setTimeout(checkPeers, 2000);
+function servers() {
+  const me = ME(), now = Date.now();
+  const lan = Object.values(os.networkInterfaces()).flat().find(a => a && a.family === 'IPv4' && !a.internal);
+  const list = [{ id: me.id, name: me.name, url: `http://${me.host}:${me.port}`, ip: lan ? `http://${lan.address}:${me.port}` : undefined, online: true, here: true }];
+  for (const [id, k] of Object.entries(known)) list.push({ id, name: k.name, url: `http://${k.host}:${k.port}`, ip: `http://${k.ip}:${k.port}`, online: now - (online.get(id) || 0) < 20000, here: false });
+  return list;
+}
+
 // ---------- web server ----------
 const FILES = { '/': ['remote.html', 'text/html; charset=utf-8'], '/index.html': ['remote.html', 'text/html; charset=utf-8'],
   '/setup': ['setup.html', 'text/html; charset=utf-8'],
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'], '/icon.png': ['icon.png', 'image/png'] };
-const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'GET, POST, OPTIONS' };
+const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store', ...CORS }); res.end(JSON.stringify(o)); };
 const body = req => new Promise(r => { let s = ''; req.on('data', c => s += c); req.on('end', () => { try { r(JSON.parse(s || '{}')); } catch (e) { r({}); } }); });
 
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
   try {
+    if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
+    if (u.pathname === '/api/ping') return json(res, 200, ME());
+    if (u.pathname === '/api/servers') return json(res, 200, { servers: servers() });
+    if (req.method === 'POST' && u.pathname === '/api/name') {
+      const b = await body(req); settings.name = String(b.name || '').trim().slice(0, 60) || undefined;
+      fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2)); announce(false); return json(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && u.pathname === '/api/forget') { const b = await body(req); delete known[b.id]; online.delete(b.id); saveKnown(); return json(res, 200, { ok: true }); }
     if (req.method === 'GET' && FILES[u.pathname]) {
       const [f, type] = FILES[u.pathname];
       res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache' });
@@ -301,7 +371,7 @@ http.createServer(async (req, res) => {
     if (u.pathname.startsWith('/api/thumb/')) {
       const t = thumbs.get(decodeURIComponent(u.pathname.slice(11)));
       if (!t) { res.writeHead(404); return res.end(); }
-      res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'max-age=3600' }); return res.end(t.buf);
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'max-age=3600', ...CORS }); return res.end(t.buf);
     }
     if (req.method === 'POST' && u.pathname === '/api/switch') { const b = await body(req); return json(res, 200, { ok: true, r: await switchTo(String(b.id)) }); }
     if (req.method === 'POST' && u.pathname === '/api/do') {

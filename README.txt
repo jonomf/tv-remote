@@ -30,6 +30,15 @@ HER TEAMS' "WATCH THIS GAME" BUTTONS
 - No link for a game's channel = her card says "This game isn't on your TV channels."
 - Scores: game tabs show the live score (from ESPN's free scoreboard). Change teams with set FAVS=... in the .bat.
 
+MORE THAN ONE TV COMPUTER
+- Run the TV Remote on each computer. They find each other on the Wi-Fi automatically (UDP port 8778;
+  allow Node.js through the firewall when Windows asks). Give each a friendly name on http://localhost:8777/setup
+- Her remote shows "TV computer: <name> · Switch". Switching keeps her on the same Home Screen icon; the remote
+  just starts talking to the other computer, and remembers it.
+- The Home Screen icon still opens the page from the computer it was added from, so add it from the computer that's
+  on most (the TV laptop). If that one is off, the icon shows a white page.
+- If a computer never shows up (some work networks block broadcasts), add  set PEERS=OTHER-PC-NAME  to the .bat.
+
 WHAT THE BUTTONS DO
 - Tap a game card: switches the TV to that tab. Only that tab plays sound (others muted).
   If the old game was full screen, the new one goes full screen too.
