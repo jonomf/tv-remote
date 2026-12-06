@@ -69,7 +69,7 @@ async function listTabs() {
   const ts = (await cdp('/json/list')).filter(t => t.type === 'page' && !/^(devtools|chrome|edge|chrome-extension|about):/.test(t.url));
   const seen = new Set(ts.map(t => t.id));
   for (const t of ts) { const old = tabs.get(t.id); if (!old || old.dead) tabs.set(t.id, new Tab(t)); }
-  for (const [id, tab] of tabs) if (!seen.has(id)) { tab.close(); tabs.delete(id); thumbs.delete(id); }
+  for (const [id, tab] of tabs) if (!seen.has(id)) { tab.close(); tabs.delete(id); thumbs.delete(id); muteWant.delete(id); userMuted.delete(id); }
   return ts;
 }
 
@@ -84,7 +84,7 @@ async function probe(t) {
   const vids = p.filter(x => x.v && x.v.area > 0).sort((a, b) => b.v.area - a.v.area);
   const v = vids[0] ? vids[0].v : null;
   return { id: t.id, title: t.title || host(t.url), host: host(t.url), icon: t.faviconUrl || '',
-    active: !!main && main.vis === 'visible', video: !!v, paused: v ? v.paused : null, muted: v ? v.muted : null,
+    active: !!main && main.vis === 'visible', video: !!v, paused: v ? v.paused : null, muted: muteWant.has(t.id) ? muteWant.get(t.id) : (v ? v.muted : null),
     fs: p.some(x => x.v && x.v.fs), url: t.url, game: tabGame.get(t.id) || null, thumb: (thumbs.get(t.id) || {}).at || 0, _s: vids[0] ? vids[0].s : undefined };
 }
 
@@ -143,16 +143,43 @@ async function key(tab, k) {
   await tab.send('Input.dispatchKeyEvent', { type: 'keyUp', key: d.key, code: d.code, windowsVirtualKeyCode: d.kc });
 }
 
+// ---------- sticky mute ----------
+// Streaming players turn the sound back on by themselves (new video for an ad break, their own volume
+// state), so muting once doesn't last. We remember which tabs should be silent (muteWant), re-mute the
+// instant a player unmutes (volumechange listener in every frame), and re-apply every 1.5s to catch
+// videos the player swaps in.
+const muteWant = new Map();   // tab id -> true (keep silent) / false
+const userMuted = new Set();  // tabs she muted herself with the button (stay muted when she switches back)
+const muteJs = on => `(()=>{window.__tvrMute=${on};
+  if(!window.__tvrDoc){window.__tvrDoc=1;const f=e=>{const v=e.target;if(window.__tvrMute&&v&&(v.tagName==='VIDEO'||v.tagName==='AUDIO')&&!v.muted){v.muted=true;v.__tvrSet=1}};
+    for(const ev of ['play','playing','loadstart','loadeddata','volumechange'])document.addEventListener(ev,f,true)}
+  for(const v of document.querySelectorAll('video,audio')){
+    if(!v.__tvrL){v.__tvrL=1;v.addEventListener('volumechange',()=>{if(window.__tvrMute&&!v.muted)v.muted=true})}
+    if(${on}){if(!v.muted){v.muted=true;v.__tvrSet=1}}
+    else if(v.__tvrSet){v.muted=false;v.__tvrSet=0}
+  }return 1})()`;
+async function applyMute(id) {
+  const tab = tabs.get(id); if (!tab || tab.dead) return;
+  await tab.ready; await tab.evalAll(muteJs(!!muteWant.get(id)));
+}
+setInterval(() => { for (const [id, on] of muteWant) if (on) applyMute(id).catch(() => {}); }, 1500);
+
 async function doCmd(cmd, id) {
   if (cmd === 'volup' || cmd === 'voldown') return volume(cmd === 'volup' ? 175 : 174, 5);
   await state();
   const t = id ? lastTabs.find(x => x.id === id) : lastTabs.find(x => x.active);
   if (!t) return 'notab';
   const tab = tabs.get(t.id);
+  if (cmd === 'mute') {
+    const on = !(muteWant.has(t.id) ? muteWant.get(t.id) : !!t.muted);
+    muteWant.set(t.id, on); on ? userMuted.add(t.id) : userMuted.delete(t.id);
+    await applyMute(t.id).catch(() => {});
+    if (!on && t.video) await tab.evalIn(`(()=>{const V=${BEST}();if(V)V.muted=false;return 1})()`, t._s, true).catch(() => {});  // the site may have started it muted
+    return on ? 'muted' : 'sound';
+  }
   if (!t.video) { // no video we can reach: press the key a person would press
     if (cmd === 'toggle') { await key(tab, ' '); return 'key'; }
     if (cmd === 'fullscreen') { await key(tab, 'f'); return 'key'; }
-    if (cmd === 'mute') { await key(tab, 'm'); return 'key'; }
     return 'novideo';
   }
   const r = await tab.evalIn(`(()=>{const V=${BEST}();if(!V)return 'novideo';return ${ACT[cmd]}})()`, t._s, true);
@@ -167,8 +194,8 @@ async function switchTo(id) {
   await tab.ready;
   try { await tab.send('Page.bringToFront'); } catch (e) { await fetch(CDP + '/json/activate/' + id); }
   if (AUTO_MUTE) for (const t of lastTabs) {
-    const tb = tabs.get(t.id); if (!tb || tb.dead) continue;
-    tb.evalAll(`document.querySelectorAll('video').forEach(v=>v.muted=${t.id !== id});1`).catch(() => {});
+    muteWant.set(t.id, t.id !== id || userMuted.has(t.id));
+    applyMute(t.id).catch(() => {});
   }
   if (wasFs) { await sleep(900); await doCmd('fullscreenOn', id).catch(() => {}); }
   setTimeout(() => capture(id), 1500);
