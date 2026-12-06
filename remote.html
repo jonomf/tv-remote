@@ -71,6 +71,7 @@ h2{font:600 26px/1.2 var(--f-head);margin:0 0 12px}
 .watch:active{transform:translateY(3px);box-shadow:0 1px 0 #2f6b45}
 .watch svg{width:30px;height:30px}
 .nolink{margin-top:10px;font-size:17px;color:var(--mut)}
+.via{margin-top:8px;font-size:16px;color:var(--mut);font-weight:600;text-align:center}
 .gtv{margin-top:10px;font-size:18px;font-weight:700;color:var(--on-bg)}
 .tm{display:flex;align-items:center;gap:10px;font-size:20px;padding:3px 0}
 .tm img{width:30px;height:30px;object-fit:contain;flex:none}
@@ -114,6 +115,7 @@ h2{font:600 26px/1.2 var(--f-head);margin:0 0 12px}
 }
 
 /* TV computer switcher */
+.pc[hidden]{display:none!important}
 .pc{all:unset;display:inline-flex;align-items:center;gap:10px;margin:-8px 0 18px;padding:10px 16px;min-height:44px;border-radius:999px;background:#fff;border:2px solid var(--line-pink);font-size:18px;font-weight:600;cursor:pointer}
 .pc b{color:var(--on-bg)}
 .pcopt{all:unset;display:flex;align-items:center;gap:14px;width:100%;box-sizing:border-box;margin-top:12px;padding:18px 20px;border-radius:var(--r);background:#fff;border:3px solid var(--line-pink);cursor:pointer;font-size:24px;font-weight:700}
@@ -123,6 +125,22 @@ h2{font:600 26px/1.2 var(--f-head);margin:0 0 12px}
 .pcopt .dot.on{background:var(--sage)}
 .pcopt span{margin-left:auto;font-size:17px;font-weight:600;color:var(--mut)}
 .off .pcbtn{all:unset;display:inline-block;margin-top:12px;padding:12px 18px;border-radius:12px;background:var(--on-bg);color:#fff;font-weight:700;cursor:pointer}
+
+/* big scoreboard for the game on the TV */
+#board:empty{display:none}
+.board{background:#fff;border:4px solid var(--sage);border-radius:28px;padding:22px 26px 26px;margin-bottom:24px;box-shadow:0 6px 0 var(--leaf)}
+.bhead{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700;color:var(--mut);margin-bottom:8px}
+.bteam{display:flex;align-items:center;gap:18px;padding:8px 0}
+.bteam img{width:84px;height:84px;object-fit:contain;flex:none}
+.bteam b{flex:1;font:600 clamp(34px,5vw,52px)/1.1 var(--f-head)}
+.bteam .bsc{font:800 clamp(64px,10vw,104px)/1 var(--f-body);min-width:1.6em;text-align:right;font-variant-numeric:tabular-nums}
+.bteam.lead .bsc{color:var(--on-bg)}
+.bteam .yt{display:inline-block;font:700 15px/1 var(--f-body);vertical-align:middle;margin-left:12px;background:var(--rose);color:#3a1020;padding:5px 10px;border-radius:999px}
+.bstat{margin-top:16px;padding:18px 20px;border-radius:20px;background:var(--panel);text-align:center}
+.bstat.brk{background:#fff7e3}
+.bstat.over{background:var(--blush)}
+.bstat .bline{display:block;color:var(--ink);font:800 clamp(34px,5.4vw,56px)/1.15 var(--f-body)}
+.bstat .sm{display:block;margin-top:6px;font-size:clamp(20px,2.6vw,26px);color:var(--mut);font-weight:600}
 </style>
 </head>
 <body>
@@ -136,6 +154,7 @@ h2{font:600 26px/1.2 var(--f-head);margin:0 0 12px}
 
 <div class="layout">
   <section>
+    <div id="board"></div>
     <div id="hero"></div>
     <h2>Pick what to watch</h2>
     <div class="tabs" id="tabs"></div>
@@ -219,6 +238,7 @@ function render() {
   const paused = act ? act.paused !== false : true;
   $('pp').innerHTML = paused ? IC.play + 'Play' : IC.pause + 'Pause';
   renderTeams(tabs, act);
+  renderBoard(act);
   $('mute').innerHTML = act && act.muted ? IC.muted + 'Turn sound on' : IC.sound + 'Turn sound off';
 }
 
@@ -301,6 +321,50 @@ function lineScore(g) {
   return `${esc(g.away.abbr)} ${esc(g.away.score)} – ${esc(g.home.abbr)} ${esc(g.home.score)} <small>${status(g)}</small>`;
 }
 function favName(g) { return (g.home.fav ? g.home : g.away).name; }
+function viaLine(g) { const l = g.link; if (!l) return ''; return '<div class="via">' + (l.service === 'saved' || l.via === l.service ? 'On ' + esc(l.via) : 'On ' + esc(l.service) + ' · ' + esc(l.via)) + '</div>'; }
+function noLink(g) { const ch = (g.channels || []).map(c => c.name).filter((v, i, a) => a.indexOf(v) === i); return '<div class="nolink">' + (ch.length ? 'This game is on ' + esc(ch.join(', ')) + ", which isn't on your TV. Ask Jono." : "I don't know which channel has this game yet.") + '</div>'; }
+// ---------- big scoreboard for the game on the TV ----------
+const UNIT = g => g.sport === 'hockey' ? 'period' : g.sport === 'baseball' ? 'inning' : 'quarter';
+const REGS = g => g.sport === 'hockey' ? 3 : g.sport === 'baseball' ? 9 : 4;
+function plainStatus(g) {   // { big, sm, kind: live|brk|over|pre }
+  const fav = g.home.fav ? g.home : g.away.fav ? g.away : null;
+  const a = +g.away.score, h = +g.home.score;
+  if (g.state === 'pre') return { kind: 'pre', big: status(g), sm: "The game hasn't started yet." };
+  if (g.state === 'post') {
+    const w = a === h ? null : a > h ? g.away : g.home;
+    return { kind: 'over', big: 'The game is over', sm: !w ? 'It ended in a tie.' : (fav && w === fav ? 'Your ' + w.name + ' won!' : 'The ' + w.name + ' won.') };
+  }
+  const d = (g.detail || '').toLowerCase(), u = UNIT(g), p = g.period || 1;
+  let clock = String(g.clock || '');
+  if (clock && !clock.includes(':')) { const n = Math.floor(parseFloat(clock)); clock = n > 0 ? n + (n === 1 ? ' second' : ' seconds') : '0:00'; } else clock = clock.replace(/\.\d+$/, '');
+  const notOver = "The game isn't over yet.";
+  if (/half/.test(d)) return { kind: 'brk', big: 'Halftime!', sm: 'The game will start again soon. ' + notOver };
+  if (/delay|postpon|suspend/.test(d)) return { kind: 'brk', big: g.detail, sm: notOver };
+  if (g.sport === 'baseball') return { kind: 'live', big: g.detail.replace(/^(top|bot|bottom|mid|middle|end) /i, (m) => m.trim().replace(/^bot$/i, 'Bottom') + ' of the ') + (/inning/i.test(g.detail) ? '' : ' inning'), sm: '' };
+  const ot = p > REGS(g);
+  if (/end/.test(d) || clock === '0:00') {
+    if (!ot && p === REGS(g) && a === h) return { kind: 'brk', big: 'Tied at the end!', sm: 'Overtime is next. ' + notOver };
+    if (p >= REGS(g) && a !== h) return { kind: 'over', big: "That's the end of the game!", sm: 'The final score is coming in.' };
+    return { kind: 'brk', big: ot ? 'End of overtime' : 'End of the ' + ORD(p) + ' ' + u, sm: 'Short break. ' + notOver };
+  }
+  if (ot) return { kind: 'live', big: (clock ? clock + ' left in overtime' : 'Overtime'), sm: '' };
+  if (p === REGS(g)) return { kind: 'live', big: (clock ? clock + ' left in the game' : 'Last ' + u), sm: 'This is the last ' + u + '.' };
+  return { kind: 'live', big: clock ? clock + ' left in the ' + ORD(p) + ' ' + u : ORD(p) + ' ' + u, sm: '' };
+}
+function renderBoard(act) {
+  const g = act && matchGame(act);
+  if (!g) { if ($('board').innerHTML) $('board').innerHTML = ''; return; }
+  const a = +g.away.score, h = +g.home.score, ps = plainStatus(g);
+  const lead = g.state === 'pre' ? '' : a === h ? 'Tied ' + a + ' to ' + h : (a > h ? g.away.name : g.home.name) + ' ' + (/s$/.test(a > h ? g.away.name : g.home.name) ? 'are' : 'is') + ' ahead by ' + Math.abs(a - h);
+  const row = (t, isLead) => `<div class="bteam${isLead ? ' lead' : ''}">${t.logo ? `<img src="${esc(t.logo)}" alt="" onerror="this.style.visibility='hidden'">` : ''}<b>${esc(t.name)}${t.fav ? '<span class="yt">Your team</span>' : ''}</b><span class="bsc">${g.state === 'pre' ? '' : esc(t.score)}</span></div>`;
+  const html = `<div class="board">
+    <div class="bhead">${g.state === 'in' ? '<span class="live">Live</span>' : ''}<span>On the TV now</span></div>
+    ${row(g.away, g.state !== 'pre' && a > h)}${row(g.home, g.state !== 'pre' && h > a)}
+    <div class="bstat ${ps.kind}"><span class="bline">${esc(ps.big)}</span>${ps.sm || lead ? `<span class="sm">${esc([g.state === 'in' ? lead : '', ps.sm].filter(Boolean).join(' · '))}</span>` : ''}</div>
+  </div>`;
+  if (html !== renderBoard.h) { $('board').innerHTML = html; renderBoard.h = html; }
+}
+
 function renderTeams(tabs, act) {
   const sec = $('teamsec'), games = (tg && tg.games) || [];
   const onTvId = act && matchGame(act) ? matchGame(act).id : null;
@@ -309,7 +373,7 @@ function renderTeams(tabs, act) {
   const hero = live.map(g => `<div class="hero">
       <h3>Your ${esc(favName(g))} are playing now!</h3>
       <div class="hs">${esc(g.away.name)} ${esc(g.away.score)} – ${esc(g.home.name)} ${esc(g.home.score)} <small>${status(g)}</small></div>
-      <button class="watch" data-game="${esc(g.id)}" data-live="1">${IC.play}Watch the ${esc(favName(g))} game</button></div>`).join('');
+      <button class="watch" data-game="${esc(g.id)}" data-live="1">${IC.play}Watch the ${esc(favName(g))} game</button>${viaLine(g)}</div>`).join('');
   if (hero !== renderTeams.h) { $('hero').innerHTML = hero; renderTeams.h = hero; }
   // the rest: games coming up, the one on the TV, ones without a link
   const rest = games.filter(g => !live.includes(g) && g.id !== onTvId);
@@ -322,18 +386,19 @@ function renderTeams(tabs, act) {
       <div class="gst">${g.state === 'in' ? '<span class="live">Live</span>' : ''}<span>${status(g)}</span></div>
       ${row(g.away)}${row(g.home)}
       ${onTv ? '<div class="gtv">On the TV now</div>'
-        : g.link ? `<button class="watch" data-game="${esc(g.id)}"${g.state === 'in' ? ' data-live="1"' : ''}>${IC.play}Watch this game</button>`
-        : '<div class="nolink">This game isn\'t on your TV channels.</div>'}</div>`;
+        : g.link ? `<button class="watch" data-game="${esc(g.id)}"${g.state === 'in' ? ' data-live="1"' : ''}>${IC.play}Watch this game</button>${viaLine(g)}`
+        : noLink(g)}</div>`;
   }).join('');
   if (html !== lastTeams) { $('teams').innerHTML = html; lastTeams = html; }
 }
 let asking = null;
 async function watch(id, mode) {
-  toast(mode === 'start' ? 'Starting the game from the beginning…' : 'Putting the game on the TV…');
+  toast(mode === 'start' ? 'Starting the game from the beginning…' : 'Putting the game on the TV… (this can take a few seconds)');
   try {
     const r = await post('/api/watch', { id, mode });
     if (!r.ok || r.r === 'nolink') throw 0;
-    if (r.r === 'earliest') toast('Started as early as this channel goes back');
+    if (r.r === 'notfound') toast("I opened " + ((tg.games.find(x => x.id === id) || {}).link || {}).service + " but couldn't find the game. Ask Jono to pick it.");
+    else if (r.r === 'earliest') toast('Started as early as this channel goes back');
     else toast(mode === 'start' && r.r === 'ok' ? 'Playing from the start. Enjoy!' : 'Enjoy the game!');
   } catch (e) { toast("That didn't work. Try again?"); }
   setTimeout(load, 800);
@@ -355,7 +420,7 @@ $('sheet').addEventListener('click', e => {
   if (c && c.dataset.mode && asking) watch(asking, c.dataset.mode);
   asking = null;
 });
-loadScores(); setInterval(loadScores, 30000);
+loadScores(); setInterval(loadScores, 12000);
 
 // ---------- TV computer switcher ----------
 let servers = [], curId = null;

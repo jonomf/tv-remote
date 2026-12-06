@@ -28,7 +28,7 @@ button.ghost{background:#fff;color:var(--on-bg)}
 <div class="mut">For Jono. This decides where her "Watch this game" buttons go.</div>
 
 <div class="box">
-  <b>How to link a channel:</b> in the TV Chrome window, open that channel <i>live</i> on YouTube TV (so the game is playing), then tap <b>Save</b> next to the channel below. Every future game on that channel will open there.
+  Her Watch buttons work without setup for games on YouTube TV channels or Prime Video: the remote opens the service and finds the game by team name. A saved link below goes straight there instead (faster, and works if the finding doesn't).<br><b>How to link a channel:</b> in the TV Chrome window, open that channel <i>live</i> on YouTube TV (so the game is playing), then tap <b>Save</b> next to the channel below. Every future game on that channel will open there.
   <div style="margin-top:10px"><span class="mut">On the TV now:</span> <b id="tvt">…</b><br><code id="tvu"></code></div>
 </div>
 
@@ -60,7 +60,7 @@ async function load() {
   $('tvt').textContent = w.tv ? w.tv.title : 'nothing';
   $('tvu').textContent = w.tv ? w.tv.url : '';
   $('games').innerHTML = (t.games || []).length ? t.games.map(g => `<div class="g"><b>${esc(g.away.name)} at ${esc(g.home.name)}</b>
-      <div class="mut">${g.state === 'in' ? 'Live now' : new Date(g.date).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })} · ${g.link ? '<span class="ok">Her button opens ' + esc(g.link.via) + '</span>' : 'No link yet: her button will say it isn\'t on her channels'}</div>
+      <div class="mut">${g.state === 'in' ? 'Live now' : new Date(g.date).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })} · ${g.link ? '<span class="ok">Her button opens ' + (g.link.service === 'saved' ? 'your saved ' + esc(g.link.via) + ' link' : esc(g.link.service) + ' (' + esc(g.link.via) + ') and finds the game by team name') + '</span>' : 'Not on YouTube TV or Prime Video: her card says which channel it is on'}</div>
       ${g.channels.length ? g.channels.map(c => row('channels', c.name, w.channels[c.name], c.name + (c.market && c.market !== 'national' ? ' (' + c.market + ')' : ''))).join('') : '<div class="mut">ESPN doesn\'t list a channel for this one.</div>'}
       ${[g.away, g.home].filter(tm => tm.fav).map(tm => row('teams', tm.name, w.teams[tm.name], 'Any ' + tm.name + ' game (fallback)')).join('')}
     </div>`).join('') : 'No games for her teams today or coming up.';

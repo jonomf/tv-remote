@@ -27,7 +27,9 @@ HER TEAMS' "WATCH THIS GAME" BUTTONS
 - Link each channel once: on the laptop open http://localhost:8777/setup . It lists today's games and their
   channels. Open that channel LIVE on YouTube TV in the TV window, then tap "Save what's on the TV" next to it.
   Saved links live in watch.json in this folder (keep it when you update the other files).
-- No link for a game's channel = her card says "This game isn't on your TV channels."
+- Without any setup, games on YouTube TV channels (CBS, FOX, NBC, ABC, ESPN, TNT, NFL Network...) or Prime Video
+  get a button too: the remote opens the service and finds the game by team name. A saved link is faster.
+- Games on neither service: her card says which channel has it.
 - Scores: game tabs show the live score (from ESPN's free scoreboard). Change teams with set FAVS=... in the .bat.
 
 MORE THAN ONE TV COMPUTER

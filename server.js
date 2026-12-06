@@ -186,7 +186,7 @@ const LEAGUES = (process.env.LEAGUES || 'basketball/nba,football/nfl,hockey/nhl'
 const FAVS = (process.env.FAVS || 'Celtics,Knicks,Warriors,Patriots').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
 let scoreCache = { at: 0, data: null };
 async function scores() {
-  if (scoreCache.data && Date.now() - scoreCache.at < 30000) return scoreCache.data;
+  if (scoreCache.data && Date.now() - scoreCache.at < 12000) return scoreCache.data;
   const games = [];
   await Promise.all(LEAGUES.map(async lg => {
     try {
@@ -221,11 +221,52 @@ function loadWatch() { try { const w = JSON.parse(fs.readFileSync(WATCH_FILE, 'u
 function saveWatch(w) { fs.writeFileSync(WATCH_FILE, JSON.stringify(w, null, 2)); }
 const tabGame = new Map(); // tab id -> game id (tabs opened by a Watch button)
 
+// Which service has this game. Order: a channel link Jono saved on /setup (goes straight there),
+// then YouTube TV (if the game's channel is one YouTube TV carries), then Prime Video.
+// YouTube TV / Prime have no "open this game" link, so for those the remote opens the service and finds
+// the game on the page by team name (findGame). Extra YouTube TV channels: YTTV_EXTRA=CH1,CH2
+const norm = x => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const YTTV = new Set(['ABC', 'CBS', 'NBC', 'FOX', 'ESPN', 'ESPN2', 'ESPNU', 'ESPNEWS', 'NFLNETWORK', 'NFLNET', 'NFLN',
+  'TNT', 'TBS', 'TRUTV', 'NBATV', 'FS1', 'FS2', 'USA', 'USANET', 'USANETWORK', 'CBSSN', 'CBSSPORTSNETWORK', 'NHLNETWORK', 'NHLN',
+  'MLBNETWORK', 'MLBN', 'BTN', 'BIGTENNETWORK', 'SECN', 'SECNETWORK', 'ACCN', 'ACCNETWORK', 'GOLF', 'NBCSBA', 'NBCSPORTSBAYAREA',
+  'NBCSBAYAREA', 'KNBR', 'KPIX', 'KGO', 'KTVU', 'KNTV', ...(process.env.YTTV_EXTRA || '').split(',').map(norm).filter(Boolean)]);
+const isPrime = n => /PRIME|AMAZON/.test(norm(n));
 function linkFor(g, w) {
   const order = [...g.channels].sort((a, b) => (a.market === 'national' ? 0 : 1) - (b.market === 'national' ? 0 : 1));
-  for (const ch of order) if (w.channels[ch.name]) return { url: w.channels[ch.name], via: ch.name };
-  for (const t of [g.away, g.home]) if (w.teams[t.name]) return { url: w.teams[t.name], via: t.name };
+  for (const ch of order) if (w.channels[ch.name]) return { url: w.channels[ch.name], via: ch.name, service: 'saved' };
+  for (const t of [g.away, g.home]) if (w.teams[t.name]) return { url: w.teams[t.name], via: t.name, service: 'saved' };
+  const yt = order.find(ch => YTTV.has(norm(ch.name)));
+  if (yt) return { url: process.env.YTTV_URL || 'https://tv.youtube.com/live', via: yt.name, service: 'YouTube TV', find: true };
+  const pv = order.find(ch => isPrime(ch.name));
+  if (pv) { const fav = g.home.fav ? g.home : g.away; return { url: (process.env.PRIME_URL || 'https://www.amazon.com/s?i=instant-video&k=') + encodeURIComponent(fav.full || fav.name), via: pv.name, service: 'Prime Video', find: true }; }
   return null;
+}
+
+// On a YouTube TV / Prime Video page: find the game by team names and open it, then press Watch/Play if
+// a details page needs it. Returns when a video is playing ('ok'), or 'notfound' after ~30s.
+async function findGame(tabId, g) {
+  const names = JSON.stringify([g.away.name, g.home.name].map(x => x.toLowerCase()));
+  const expr = `(()=>{const N=${names};
+    const txt=e=>((e.innerText||'')+' '+(e.getAttribute('aria-label')||'')+' '+(e.getAttribute('title')||'')).toLowerCase();
+    const vids=[...document.querySelectorAll('video')].filter(v=>v.readyState>0&&!v.paused);
+    if(vids.length) return 'playing';
+    // a details page (Prime): press its Watch / Play button
+    if(/\\/(detail|dp)\\//.test(location.pathname)) for(const b of document.querySelectorAll('a,button,[role=button]')){const t=txt(b);if(/\\b(watch live|watch now|play|resume|watch)\\b/.test(t)&&t.length<60&&b.offsetParent){if(!b.dataset.tvr){b.dataset.tvr=1;b.click();return 'pressed'}}}
+    // otherwise look for the game: both teams first, then any tile naming one of them
+    const cands=[...document.querySelectorAll('a[href],[role=link],[role=button],button,ytu-tile-renderer,[tabindex]')].filter(e=>e.offsetParent);
+    for(const need of [2,1]){
+      let best=null,bl=1e9;
+      for(const e of cands){const t=txt(e);const hit=N.filter(n=>t.includes(n)).length;if(hit>=need&&t.length<bl){best=e;bl=t.length}}
+      if(best){if(best.href&&/\\/(watch|detail|dp)\\//.test(best.href)){location.href=best.href}else best.click();return 'opened'}
+    }
+    return 'looking'})()`;
+  for (let i = 0; i < 15; i++) {
+    await sleep(2000);
+    const tab = tabs.get(tabId); if (!tab || tab.dead) { await listTabs(); continue; }
+    const r = await tab.evalIn(expr, undefined, true).catch(() => 'looking');
+    if (r === 'playing') return 'ok';
+  }
+  return 'notfound';
 }
 async function teamGames() {
   const sc = await scores(), w = loadWatch();
@@ -254,9 +295,11 @@ async function watchGame(id, mode) {
   const g = (await teamGames()).games.find(x => x.id === id);
   if (!g || !g.link) return 'nolink';
   const st = await state(); if (!st.ok) throw new Error('browser');
+  // already open? (opened by a Watch button, the saved link's page, or a tab whose title names both teams)
   const same = u => { try { const a = new URL(u), b = new URL(g.link.url); return a.host === b.host && a.pathname === b.pathname; } catch (e) { return false; } };
-  const open = (await cdp('/json/list')).find(t => t.type === 'page' && same(t.url));
-  let tabId;
+  const both = t => [g.away.name, g.home.name].every(n => n && new RegExp('\\b' + n + '\\b', 'i').test(t.title || ''));
+  const open = lastTabs.find(t => tabGame.get(t.id) === g.id || both(t) || (g.link.service === 'saved' && same(t.url)));
+  let tabId, found = 'ok';
   if (open) { tabId = open.id; tabGame.set(tabId, g.id); await switchTo(tabId); }
   else {
     const cur = lastTabs.find(t => t.active), wasFs = !!(cur && cur.fs);
@@ -265,8 +308,10 @@ async function watchGame(id, mode) {
     tabGame.set(tabId, g.id);
     await sleep(1500); await listTabs();
     await switchTo(tabId);
-    if (wasFs) (async () => { for (const ms of [3000, 4000, 6000]) { await sleep(ms); if ((await doCmd('fullscreenOn', tabId).catch(() => '')) === 'on') break; } })();
+    if (g.link.find) found = await findGame(tabId, g);
+    if (wasFs && found === 'ok') (async () => { for (const ms of [2000, 4000, 6000]) { await sleep(ms); if ((await doCmd('fullscreenOn', tabId).catch(() => '')) === 'on') break; } })();
   }
+  if (found !== 'ok') return found;
   if (mode === 'start' || mode === 'live') return seekGame(tabId, mode, g.date);
   return 'ok';
 }
