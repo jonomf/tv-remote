@@ -275,6 +275,7 @@ const YTTV = new Set(['ABC', 'CBS', 'NBC', 'FOX', 'ESPN', 'ESPN2', 'ESPNU', 'ESP
   'MLBNETWORK', 'MLBN', 'BTN', 'BIGTENNETWORK', 'SECN', 'SECNETWORK', 'ACCN', 'ACCNETWORK', 'GOLF', 'NBCSBA', 'NBCSPORTSBAYAREA',
   'NBCSBAYAREA', 'KNBR', 'KPIX', 'KGO', 'KTVU', 'KNTV', ...(process.env.YTTV_EXTRA || '').split(',').map(norm).filter(Boolean)]);
 const isPrime = n => /PRIME|AMAZON/.test(norm(n));
+const PRIME_FALLBACK = (process.env.PRIME_FALLBACK ?? 'NBA').split(',').map(norm).filter(Boolean);
 function linkFor(g, w) {
   const order = [...g.channels].sort((a, b) => (a.market === 'national' ? 0 : 1) - (b.market === 'national' ? 0 : 1));
   for (const ch of order) if (w.channels[ch.name]) return { url: w.channels[ch.name], via: ch.name, service: 'saved' };
@@ -282,13 +283,20 @@ function linkFor(g, w) {
   const yt = order.find(ch => YTTV.has(norm(ch.name)));
   if (yt) return { url: process.env.YTTV_URL || 'https://tv.youtube.com/live', via: yt.name, service: 'YouTube TV', find: true };
   const pv = order.find(ch => isPrime(ch.name));
-  if (pv) { const fav = g.home.fav ? g.home : g.away; return { url: (process.env.PRIME_URL || 'https://www.amazon.com/s?i=instant-video&k=') + encodeURIComponent(fav.full || fav.name), via: pv.name, service: 'Prime Video', find: true }; }
+  const fav = g.home.fav ? g.home : g.away;
+  const prime = via => ({ url: (process.env.PRIME_URL || 'https://www.amazon.com/s?i=instant-video&k=') + encodeURIComponent(fav.full || fav.name), via, service: 'Prime Video', find: true });
+  if (pv) return prime(pv.name);
+  // ESPN lists only TV channels (e.g. the team's local MNMT), not NBA League Pass on Prime Video, which carries
+  // out-of-market games. So games in these leagues shown only on local team channels go to Prime Video.
+  // Only when every listed channel is a team's local channel: national games (Peacock, NBA TV...) aren't on League Pass.
+  if (PRIME_FALLBACK.includes(norm(g.league)) && !order.some(ch => ch.market === 'national' || ch.market === '')) return prime('Prime Video');
   return null;
 }
 
 // On a YouTube TV / Prime Video page: find the game by team names and open it, then press Watch/Play if
 // a details page needs it. Returns when a video is playing ('ok'), or 'notfound' after ~30s.
 async function findGame(tabId, g) {
+  const pre = g.state === 'pre';
   const names = JSON.stringify([g.away.name, g.home.name].map(x => x.toLowerCase()));
   const expr = `(()=>{const N=${names};
     const txt=e=>((e.innerText||'')+' '+(e.getAttribute('aria-label')||'')+' '+(e.getAttribute('title')||'')).toLowerCase();
@@ -296,6 +304,7 @@ async function findGame(tabId, g) {
     if(vids.length) return 'playing';
     // a details page (Prime): press its Watch / Play button
     if(/\\/(detail|dp)\\//.test(location.pathname)) for(const b of document.querySelectorAll('a,button,[role=button]')){const t=txt(b);if(/\\b(watch live|watch now|play|resume|watch)\\b/.test(t)&&t.length<60&&b.offsetParent){if(!b.dataset.tvr){b.dataset.tvr=1;b.click();return 'pressed'}}}
+    if(${pre}&&/\\/(detail|dp|watch)\\//.test(location.pathname)) return 'ready';   // not started yet: its page is open, that's it
     // otherwise look for the game: both teams first, then any tile naming one of them
     const cands=[...document.querySelectorAll('a[href],[role=link],[role=button],button,ytu-tile-renderer,[tabindex]')].filter(e=>e.offsetParent);
     for(const need of [2,1]){
@@ -309,6 +318,7 @@ async function findGame(tabId, g) {
     const tab = tabs.get(tabId); if (!tab || tab.dead) { await listTabs(); continue; }
     const r = await tab.evalIn(expr, undefined, true).catch(() => 'looking');
     if (r === 'playing') return 'ok';
+    if (r === 'ready') return 'waiting';
   }
   return 'notfound';
 }

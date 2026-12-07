@@ -83,6 +83,8 @@ h2{font:600 26px/1.2 var(--f-head);margin:0 0 12px}
 /* her team is playing now */
 #hero{margin-bottom:22px}
 .hero{background:linear-gradient(135deg,var(--blush),var(--leaf));border:3px solid var(--sage);border-radius:var(--r);padding:20px 22px;box-shadow:0 5px 0 var(--leaf);margin-bottom:14px}
+.hero.soon{border-color:var(--line-pink);box-shadow:0 5px 0 var(--card-shadow);background:var(--panel-pink)}
+.hero.soon .watch{min-height:96px;font-size:28px}
 .hero h3{font:600 30px/1.2 var(--f-head);margin:0 0 6px}
 .hero .hs{font-size:22px;font-weight:700}
 .hero .hs small{font-weight:600;color:var(--mut);font-size:18px}
@@ -374,11 +376,17 @@ function renderTeams(tabs, act) {
   const games = (tg && tg.games) || [];
   const onTvId = act && matchGame(act) ? matchGame(act).id : null;
   // big "your team is playing now" panels
-  const live = games.filter(g => g.state === 'in' && g.link && g.id !== onTvId);
-  const hero = live.map(g => `<div class="hero">
+  // Her teams' games she can put on: live ones, and ones starting in the next 12 hours (only with a Watch button)
+  const soon = g => g.state === 'pre' && new Date(g.date) - Date.now() < 12 * 3600e3;
+  const live = games.filter(g => g.link && g.id !== onTvId && (g.state === 'in' || soon(g)));
+  const hero = live.map(g => g.state === 'in' ? `<div class="hero">
       <h3>Your ${esc(favName(g))} are playing now!</h3>
       <div class="hs">${esc(g.away.name)} ${esc(g.away.score)} – ${esc(g.home.name)} ${esc(g.home.score)} <small>${status(g)}</small></div>
-      <button class="watch" data-game="${esc(g.id)}" data-live="1">${IC.play}Watch the ${esc(favName(g))} game</button>${viaLine(g)}</div>`).join('');
+      <button class="watch" data-game="${esc(g.id)}" data-live="1">${IC.play}Watch the ${esc(favName(g))} game</button>${viaLine(g)}</div>`
+    : `<div class="hero soon">
+      <h3>Your ${esc(favName(g))} play soon!</h3>
+      <div class="hs">${esc(g.away.name)} at ${esc(g.home.name)} <small>${status(g)}</small></div>
+      <button class="watch" data-game="${esc(g.id)}">${IC.play}Get the ${esc(favName(g))} game ready</button>${viaLine(g)}</div>`).join('');
   if (hero !== renderTeams.h) { $('hero').innerHTML = hero; renderTeams.h = hero; }
   // Games that haven't started (or that she can't watch) aren't listed: she can't switch to them.
   // They show up as a big panel above once they're live.
@@ -389,7 +397,8 @@ async function watch(id, mode) {
   try {
     const r = await post('/api/watch', { id, mode });
     if (!r.ok || r.r === 'nolink') throw 0;
-    if (r.r === 'notfound') toast("I opened " + ((tg.games.find(x => x.id === id) || {}).link || {}).service + " but couldn't find the game. Ask Jono to pick it.");
+    if (r.r === 'waiting') { const g = tg.games.find(x => x.id === id); toast('The game is ready on the TV. It ' + (g ? status(g).replace(/^Starts/, 'starts').replace(/^Starting/, 'is starting') : 'starts soon') + '.'); }
+    else if (r.r === 'notfound') toast("I opened " + ((tg.games.find(x => x.id === id) || {}).link || {}).service + " but couldn't find the game. Ask Jono to pick it.");
     else if (r.r === 'earliest') toast('Started as early as this channel goes back');
     else toast(mode === 'start' && r.r === 'ok' ? 'Playing from the start. Enjoy!' : 'Enjoy the game!');
   } catch (e) { toast("That didn't work. Try again?"); }
