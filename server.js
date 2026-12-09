@@ -75,7 +75,14 @@ async function listTabs() {
 
 // Finds the biggest <video> in a frame (the game, not an ad thumbnail).
 const BEST = `(()=>{let b=null,ba=0;for(const v of document.querySelectorAll('video')){if(!(v.readyState>0||v.currentSrc||v.srcObject))continue;const r=v.getBoundingClientRect();const a=Math.max(1,r.width*r.height);if(a>ba){ba=a;b=v}}return b})`;
-const PROBE = `(()=>{const V=${BEST}();const r=V?V.getBoundingClientRect():null;return {vis:document.visibilityState,area:r?Math.max(1,r.width*r.height):0,paused:V?V.paused:null,muted:V?V.muted:null,fs:!!document.fullscreenElement}})()`;
+// Ad markers players show during a break (YouTube TV / YouTube "ytp-ad", Prime "ad-timer", generic "Ad 1 of 2").
+const AD_JS = `(()=>{const vis=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden'};
+  for(const e of document.querySelectorAll('[class*="ytp-ad"],[class*="ad-badge"],[class*="ad-text"],[class*="ad-timer"],[class*="adBadge"],[class*="AdBadge"],[class*="ad-showing"],[class*="adTimer"]'))if(vis(e))return true;
+  for(const e of document.querySelectorAll('span,div,p'))if(e.childElementCount===0&&/^(Ad|Advertisement|Sponsored)(\s*(\d+\s*of\s*\d+)|\s*[·•:]|\s*$)/i.test((e.textContent||'').trim())&&vis(e))return true;
+  return false})()`;
+const PROBE = `(()=>{const V=${BEST}();const r=V?V.getBoundingClientRect():null;const s=V&&V.seekable;const end=s&&s.length?s.end(s.length-1):null;
+  return {vis:document.visibilityState,area:r?Math.max(1,r.width*r.height):0,paused:V?V.paused:null,muted:V?V.muted:null,fs:!!document.fullscreenElement,
+    behind:V&&end!=null&&isFinite(end)?Math.max(0,end-V.currentTime):null,ad:document.visibilityState==='visible'?${AD_JS}:false}})()`;
 
 async function probe(t) {
   const tab = tabs.get(t.id); let p = [];
@@ -85,7 +92,7 @@ async function probe(t) {
   const v = vids[0] ? vids[0].v : null;
   return { id: t.id, title: t.title || host(t.url), host: host(t.url), icon: t.faviconUrl || '',
     active: !!main && main.vis === 'visible', video: !!v, paused: v ? v.paused : null, muted: muteWant.has(t.id) ? muteWant.get(t.id) : (v ? v.muted : null),
-    fs: p.some(x => x.v && x.v.fs), url: t.url, game: tabGame.get(t.id) || null, thumb: (thumbs.get(t.id) || {}).at || 0, _s: vids[0] ? vids[0].s : undefined };
+    fs: p.some(x => x.v && x.v.fs), behind: v ? v.behind : null, ad: p.some(x => x.v && x.v.ad), url: t.url, game: tabGame.get(t.id) || null, thumb: (thumbs.get(t.id) || {}).at || 0, _s: vids[0] ? vids[0].s : undefined };
 }
 
 async function state() {
@@ -125,12 +132,17 @@ setInterval(() => {
 }, 4000);
 
 // ---------- commands ----------
+// Jump ahead n seconds (never past live), then check the player let it: some services lock their ad breaks.
+const skipJs = n => `(()=>{const s=V.seekable,end=s&&s.length?s.end(s.length-1)-2:Infinity;if(V.currentTime>=end-1)return 'atlive';
+  const want=Math.min(V.currentTime+${n},end);V.currentTime=want;
+  return new Promise(r=>setTimeout(()=>r(V.currentTime<want-5?'locked':'ok'),1500))})()`;
 const ACT = {
   toggle: `V.paused?(V.play()?.catch?.(()=>{}),'play'):(V.pause(),'pause')`,
   play: `(V.play()?.catch?.(()=>{}),'play')`,
   pause: `(V.pause(),'pause')`,
   back: `(V.currentTime=Math.max(0,V.currentTime-10),'ok')`,
-  fwd: `(()=>{const s=V.seekable,end=s&&s.length?s.end(s.length-1)-2:Infinity;if(V.currentTime>=end-1)return 'atlive';V.currentTime=Math.min(V.currentTime+30,end);return 'ok'})()`,   // +30s, never past live
+  fwd: skipJs(30),          // +30s, never past live
+  skipbreak: skipJs(120),   // "Skip the commercials": about one break
   live: `(()=>{const s=V.seekable;if(!s||!s.length)return 'nolive';V.currentTime=Math.max(0,s.end(s.length-1)-3);if(V.paused)V.play()?.catch?.(()=>{});return 'ok'})()`,
   mute: `(V.muted=!V.muted,V.muted?'muted':'sound')`,
   fullscreen: `document.fullscreenElement?(document.exitFullscreen(),'exit'):V.requestFullscreen().then(()=>'on',()=>'fail')`,
@@ -257,6 +269,42 @@ async function scores() {
   }));
   scoreCache = { at: Date.now(), data: { ok: games.length > 0, games } };
   return scoreCache.data;
+}
+
+// ---------- the score at her point in the game (when she's watching behind live) ----------
+// ESPN's play-by-play has each play's real time (wallclock) and the score after it. Her video is `behind`
+// seconds behind the live edge, and the live edge itself runs LIVE_LAG (~45 s) behind real time, so she's
+// seeing the game as of now - behind - LIVE_LAG. Show the last play before that.
+const LIVE_LAG = +process.env.LIVE_LAG || 45;
+const plays = new Map();   // game id -> { at, list: [{t, away, home, period, clock, text}] }
+async function playList(gameId) {
+  const c = plays.get(gameId); if (c && Date.now() - c.at < 20000) return c.list;
+  const [lg, ev] = gameId.split(':');
+  const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${lg}/summary?event=${ev}`, { signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error('summary ' + r.status);
+  const out = [], seen = new Set();
+  (function walk(o) {   // plays live in different places per sport (plays[], drives.previous[].plays[], ...)
+    if (Array.isArray(o)) return o.forEach(walk);
+    if (!o || typeof o !== 'object') return;
+    if (o.wallclock && o.awayScore != null && o.homeScore != null) {
+      const k = o.id || o.wallclock + o.text; if (!seen.has(k)) { seen.add(k);
+        out.push({ t: Date.parse(o.wallclock), away: +o.awayScore, home: +o.homeScore, period: (o.period && o.period.number) || 0,
+          clock: (o.clock && o.clock.displayValue) || '', text: String(o.text || o.type && o.type.text || '') }); }
+    }
+    for (const v of Object.values(o)) if (v && typeof v === 'object') walk(v);
+  })(await r.json());
+  out.sort((a, b) => a.t - b.t);
+  plays.set(gameId, { at: Date.now(), list: out });
+  return out;
+}
+async function replayScore(gameId, behind) {
+  const list = await playList(gameId);
+  const when = Date.now() - (behind + LIVE_LAG) * 1000;
+  let last = null; for (const p of list) { if (p.t <= when) last = p; else break; }
+  if (!list.length) return { ok: false };
+  if (!last) return { ok: true, started: false };
+  const brk = /halftime|end of (the )?half/i.test(last.text) ? 'half' : /end (of )?(the )?(\w+ )?(quarter|period)|end quarter/i.test(last.text) ? 'end' : '';
+  return { ok: true, started: true, away: last.away, home: last.home, period: last.period, clock: last.clock, brk };
 }
 
 // ---------- "Watch your team" links (saved once by Jono on /setup) ----------
@@ -563,6 +611,7 @@ http.createServer(async (req, res) => {
       return fs.createReadStream(path.join(DIR, f)).pipe(res);
     }
     if (u.pathname === '/api/scores') return json(res, 200, await scores());
+    if (u.pathname === '/api/replay') return json(res, 200, await replayScore(String(u.searchParams.get('game')), +u.searchParams.get('behind') || 0).catch(() => ({ ok: false })));
     if (u.pathname === '/api/teams') return json(res, 200, await teamGames());
     if (req.method === 'POST' && u.pathname === '/api/watch') { const b = await body(req); return json(res, 200, { ok: true, r: await watchGame(String(b.id), b.mode) }); }
     if (req.method === 'GET' && u.pathname === '/api/setup') { const w = loadWatch(); await state(); const a = lastTabs.find(t => t.active); return json(res, 200, { ...w, tv: a ? { title: a.title, url: a.url } : null }); }

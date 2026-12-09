@@ -167,6 +167,17 @@ html.roku .ctl .row{grid-template-columns:1fr 1fr}
 .pb.up{grid-area:up}.pb.down{grid-area:down}.pb.left{grid-area:left}.pb.right{grid-area:right}
 .pb.ok{grid-area:ok;background:var(--on-bg);border-color:var(--on-bg);color:var(--on-ink);box-shadow:0 4px 0 #2f6b45;border-radius:50%;aspect-ratio:1}
 .pb.back,.pb.home{font-size:20px}.pb.back{grid-area:back}.pb.home{grid-area:home}
+
+/* behind live + commercials */
+.behind{background:var(--gold);color:#3a2a00;font-weight:800;font-size:18px;padding:5px 14px;border-radius:999px}
+.adbar{margin-top:14px;padding:16px 18px;border-radius:20px;background:#fff7e3;border:3px solid var(--gold);text-align:center;font-size:24px}
+.adbtns{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.adbtns.quiet{margin-top:14px}
+.adb{all:unset;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:84px;padding:8px 12px;border-radius:18px;background:var(--on-bg);color:var(--on-ink);font:800 24px/1.2 var(--f-body);text-align:center;cursor:pointer;box-shadow:0 4px 0 #2f6b45}
+.adb small{font-size:16px;font-weight:600;opacity:.9}
+.adb.alt{background:#fff;color:var(--ink);border:3px solid var(--line-pink);box-shadow:0 4px 0 var(--card-shadow)}
+.adbtns.quiet .adb{min-height:64px;font-size:20px}
+.adb:active{transform:translateY(3px)}
 </style>
 </head>
 <body>
@@ -328,8 +339,8 @@ async function switchTo(id) {
 }
 $('tabs').addEventListener('click', e => { const c = e.target.closest('.card'); if (c) switchTo(c.dataset.id); });
 
-const SAY = { toggle: null, back: 'Went back 10 seconds', fwd: 'Skipped ahead 30 seconds', live: 'Caught up to live', fullscreen: 'Full screen', volup: 'Louder', voldown: 'Quieter', mute: null };
-document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click', async () => {
+const SAY = { toggle: null, back: 'Went back 10 seconds', fwd: 'Skipped ahead 30 seconds', skipbreak: 'Skipped about 2 minutes. If it went too far, tap Back 10 sec.', live: 'Caught up to live', fullscreen: 'Full screen', volup: 'Louder', voldown: 'Quieter', mute: null };
+document.addEventListener('click', async e => { const b = e.target.closest('[data-cmd]'); if (!b) return; {
   const cmd = b.dataset.cmd;
   try {
     const r = await post('/api/do', { cmd });
@@ -338,6 +349,7 @@ document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click',
     else if (r.r === 'novideo' || r.r === 'notab') toast("I couldn't find the video. Tap the game on the laptop once.");
     else if (r.r === 'nolive') toast('This one is already live');
     else if (r.r === 'atlive') toast("You're already caught up to live");
+    else if (r.r === 'locked') toast("This break can't be skipped. The game will be right back.");
     else if (r.r === 'play') toast('Playing');
     else if (r.r === 'pause') toast('Paused');
     else if (r.r === 'muted') toast('Sound is off');
@@ -345,7 +357,7 @@ document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click',
     else if (SAY[cmd]) toast(SAY[cmd]);
   } catch (e) { toast("That didn't work. Try again?"); }
   setTimeout(load, 300);
-}));
+}});
 
 
 // ---------- scores + your teams ----------
@@ -424,16 +436,44 @@ function plainStatus(g) {   // { big, sm, kind: live|brk|over|pre }
   if (p === REGS(g)) return { kind: 'live', big: (clock ? clock + ' left in the game' : 'Last ' + u), sm: 'This is the last ' + u + '.' };
   return { kind: 'live', big: clock ? clock + ' left in the ' + ORD(p) + ' ' + u : ORD(p) + ' ' + u, sm: '' };
 }
+// Watching behind live: the score as of her point in the game (server /api/replay, from ESPN's play-by-play)
+let replay = { key: '', at: 0, data: null };
+function behindText(sec) { const m = Math.round(sec / 60); return m < 1 ? 'less than a minute' : m === 1 ? '1 minute' : m < 60 ? m + ' minutes' : Math.floor(m / 60) + ' hour' + (m >= 120 ? 's' : '') + (m % 60 ? ' ' + (m % 60) + ' min' : ''); }
 function renderBoard(act) {
-  const g = act && matchGame(act);
-  if (!g) { if ($('board').innerHTML) $('board').innerHTML = ''; return; }
-  const a = +g.away.score, h = +g.home.score, ps = plainStatus(g);
-  const lead = g.state === 'pre' ? '' : a === h ? 'Tied ' + a + ' to ' + h : (a > h ? g.away.name : g.home.name) + ' ' + (/s$/.test(a > h ? g.away.name : g.home.name) ? 'are' : 'is') + ' ahead by ' + Math.abs(a - h);
-  const row = (t, isLead) => `<div class="bteam${isLead ? ' lead' : ''}">${t.logo ? `<img src="${esc(t.logo)}" alt="" onerror="this.style.visibility='hidden'">` : ''}<b>${esc(t.name)}${t.fav ? '<span class="yt">Your team</span>' : ''}</b><span class="bsc">${g.state === 'pre' ? '' : esc(t.score)}</span></div>`;
+  const live = act && matchGame(act);
+  if (!live) { if ($('board').innerHTML) $('board').innerHTML = ''; return; }
+  const behind = act.behind || 0, catchup = behind > 20 && live.state !== 'pre';
+  let g = live, hidden = false;
+  if (catchup) {
+    const key = live.id + ':' + Math.round(behind / 5);
+    if (replay.key !== key && Date.now() - replay.at > 3000) {
+      replay.at = Date.now();
+      fetch(API + '/api/replay?game=' + encodeURIComponent(live.id) + '&behind=' + Math.round(behind), { cache: 'no-store' })
+        .then(r => r.json()).then(d => { replay = { key, at: Date.now(), data: d }; renderBoard.h = ''; render(); }).catch(() => {});
+    }
+    const d = replay.data;
+    if (d && d.ok && d.started) g = { ...live, state: 'in', away: { ...live.away, score: d.away }, home: { ...live.home, score: d.home }, period: d.period, clock: d.clock,
+      detail: d.brk === 'half' ? 'Halftime' : d.brk === 'end' ? 'End of period' : (d.clock + ' - ' + d.period) };
+    else if (d && d.ok && !d.started) g = { ...live, state: 'pre' };
+    else hidden = true;   // no play-by-play: don't show the live score, it would spoil what she's about to see
+  }
+  const a = +g.away.score, h = +g.home.score;
+  let ps = plainStatus(g);
+  if (catchup && g.state === 'pre') ps = { kind: 'pre', big: "The game hasn't started yet", sm: 'This is before tip-off.' };
+  if (hidden) ps = { kind: 'live', big: 'Scores are hidden', sm: "So nothing gets spoiled while you're behind." };
+  const showScore = g.state !== 'pre' && !hidden;
+  const lead = !showScore ? '' : a === h ? 'Tied ' + a + ' to ' + h : (a > h ? g.away.name : g.home.name) + ' ' + (/s$/.test(a > h ? g.away.name : g.home.name) ? 'are' : 'is') + ' ahead by ' + Math.abs(a - h);
+  const row = (t, isLead) => `<div class="bteam${isLead ? ' lead' : ''}">${t.logo ? `<img src="${esc(t.logo)}" alt="" onerror="this.style.visibility='hidden'">` : ''}<b>${esc(t.name)}${t.fav ? '<span class="yt">Your team</span>' : ''}</b><span class="bsc">${showScore ? esc(t.score) : ''}</span></div>`;
+  // commercials: say so, and offer a way past them when she's behind live
+  const ad = act.ad;
+  const adbar = ad ? `<div class="adbar"><b>Commercials are on.</b> ${catchup ? '' : 'The game will be right back.'}
+      ${catchup ? `<div class="adbtns"><button class="adb" data-cmd="skipbreak">Skip the commercials</button><button class="adb alt" data-cmd="live">Catch up to live <small>(you're ${esc(behindText(behind))} behind)</small></button></div>` : ''}</div>`
+    : catchup ? `<div class="adbtns quiet"><button class="adb" data-cmd="skipbreak">Skip the commercials</button><button class="adb alt" data-cmd="live">Catch up to live</button></div>` : '';
   const html = `<div class="board">
-    <div class="bhead">${g.state === 'in' ? '<span class="live">Live</span>' : ''}<span>On the TV now</span></div>
-    ${row(g.away, g.state !== 'pre' && a > h)}${row(g.home, g.state !== 'pre' && h > a)}
-    <div class="bstat ${ps.kind}"><span class="bline">${esc(ps.big)}</span>${ps.sm || lead ? `<span class="sm">${esc([g.state === 'in' ? lead : '', ps.sm].filter(Boolean).join(' · '))}</span>` : ''}</div>
+    <div class="bhead">${catchup ? `<span class="behind">You're watching ${esc(behindText(behind))} behind live</span>` : (g.state === 'in' ? '<span class="live">Live</span>' : '') + '<span>On the TV now</span>'}</div>
+    ${row(g.away, showScore && a > h)}${row(g.home, showScore && h > a)}
+    <div class="bstat ${ps.kind}"><span class="bline">${esc(ps.big)}</span>${ps.sm || lead ? `<span class="sm">${esc([lead, ps.sm].filter(Boolean).join(' · '))}</span>` : ''}</div>
+    ${adbar}
   </div>`;
   if (html !== renderBoard.h) { $('board').innerHTML = html; renderBoard.h = html; }
 }
