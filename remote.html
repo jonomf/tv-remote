@@ -178,6 +178,8 @@ html.roku .ctl .row{grid-template-columns:1fr 1fr}
 .adb.alt{background:#fff;color:var(--ink);border:3px solid var(--line-pink);box-shadow:0 4px 0 var(--card-shadow)}
 .adbtns.quiet .adb{min-height:64px;font-size:20px}
 .adb:active{transform:translateY(3px)}
+.hidebtn{all:unset;margin-left:auto;padding:10px 16px;min-height:24px;border-radius:999px;background:var(--panel);border:2px solid var(--leaf);font:700 17px var(--f-body);color:var(--ink);cursor:pointer}
+.hidebtn:active{transform:scale(.96)}
 </style>
 </head>
 <body>
@@ -284,7 +286,7 @@ function render() {
     const on = act && t.id === act.id;
     const pic = t.thumb ? `<img class="th" src="${API}/api/thumb/${encodeURIComponent(t.id)}?t=${t.thumb}" alt="">`
       : (t.icon ? `<img class="fav" src="${esc(t.icon)}" alt="" onerror="this.remove()">` : '');
-    return `<button class="card${on ? ' on' : ''}" data-id="${esc(t.id)}"><div class="pic">${pic}${on ? '<span class="badge">On the TV now</span>' : ''}</div><div class="cap"><b>${esc(t.title)}</b><span>${esc(t.host)}</span>${(g => g ? `<div class="tsc">${lineScore(g)}</div>` : '')(matchGame(t))}</div></button>`;
+    return `<button class="card${on ? ' on' : ''}" data-id="${esc(t.id)}"><div class="pic">${pic}${on ? '<span class="badge">On the TV now</span>' : ''}</div><div class="cap"><b>${esc(t.title)}</b><span>${esc(t.host)}</span>${(g => g ? `<div class="tsc">${scoreHidden(g.id) && g.state !== 'pre' ? 'Score hidden' : lineScore(g)}</div>` : '')(matchGame(t))}</div></button>`;
   }).join('') : '<div class="empty">Nothing is open on the TV yet.</div>';
   if (html !== lastHtml) { $('tabs').innerHTML = html; lastHtml = html; }
   $('tabs').hidden = tabs.length === 1;   // one game open: the scoreboard says it all, no tile needed
@@ -438,6 +440,10 @@ function plainStatus(g) {   // { big, sm, kind: live|brk|over|pre }
 }
 // Watching behind live: the score as of her point in the game (server /api/replay, from ESPN's play-by-play)
 let replay = { key: '', at: 0, data: null };
+const hideKey = id => 'tvrHide:' + id;
+const scoreHidden = id => { try { return localStorage.getItem(hideKey(id)) === '1'; } catch (e) { return false; } };
+function setHidden(id, on) { try { on ? localStorage.setItem(hideKey(id), '1') : localStorage.removeItem(hideKey(id)); } catch (e) {} renderBoard.h = ''; lastHtml = ''; render(); }
+document.addEventListener('click', e => { const b = e.target.closest('[data-hide]'); if (b) setHidden(b.dataset.hide, b.dataset.on === '1'); });
 function behindText(sec) { const m = Math.round(sec / 60); return m < 1 ? 'less than a minute' : m === 1 ? '1 minute' : m < 60 ? m + ' minutes' : Math.floor(m / 60) + ' hour' + (m >= 120 ? 's' : '') + (m % 60 ? ' ' + (m % 60) + ' min' : ''); }
 function renderBoard(act) {
   const live = act && matchGame(act);
@@ -457,10 +463,13 @@ function renderBoard(act) {
     else if (d && d.ok && !d.started) g = { ...live, state: 'pre' };
     else hidden = true;   // no play-by-play: don't show the live score, it would spoil what she's about to see
   }
+  const userHid = live.state !== 'pre' && scoreHidden(live.id);
+  if (userHid) hidden = true;
   const a = +g.away.score, h = +g.home.score;
   let ps = plainStatus(g);
   if (catchup && g.state === 'pre') ps = { kind: 'pre', big: "The game hasn't started yet", sm: 'This is before tip-off.' };
-  if (hidden) ps = { kind: 'live', big: 'Scores are hidden', sm: "So nothing gets spoiled while you're behind." };
+  if (hidden) ps = userHid ? { kind: 'live', big: 'The score is hidden', sm: 'So nothing gets spoiled. Tap \u201cShow the score\u201d when you\u2019re caught up.' }
+    : { kind: 'live', big: 'Scores are hidden', sm: "So nothing gets spoiled while you're behind." };
   const showScore = g.state !== 'pre' && !hidden;
   const lead = !showScore ? '' : a === h ? 'Tied ' + a + ' to ' + h : (a > h ? g.away.name : g.home.name) + ' ' + (/s$/.test(a > h ? g.away.name : g.home.name) ? 'are' : 'is') + ' ahead by ' + Math.abs(a - h);
   const row = (t, isLead) => `<div class="bteam${isLead ? ' lead' : ''}">${t.logo ? `<img src="${esc(t.logo)}" alt="" onerror="this.style.visibility='hidden'">` : ''}<b>${esc(t.name)}${t.fav ? '<span class="yt">Your team</span>' : ''}</b><span class="bsc">${showScore ? esc(t.score) : ''}</span></div>`;
@@ -470,7 +479,8 @@ function renderBoard(act) {
       ${catchup ? `<div class="adbtns"><button class="adb" data-cmd="skipbreak">Skip the commercials</button><button class="adb alt" data-cmd="live">Catch up to live <small>(you're ${esc(behindText(behind))} behind)</small></button></div>` : ''}</div>`
     : catchup ? `<div class="adbtns quiet"><button class="adb" data-cmd="skipbreak">Skip the commercials</button><button class="adb alt" data-cmd="live">Catch up to live</button></div>` : '';
   const html = `<div class="board">
-    <div class="bhead">${catchup ? `<span class="behind">You're watching ${esc(behindText(behind))} behind live</span>` : (g.state === 'in' ? '<span class="live">Live</span>' : '') + '<span>On the TV now</span>'}</div>
+    <div class="bhead">${catchup ? `<span class="behind">You're watching ${esc(behindText(behind))} behind live</span>` : (g.state === 'in' && !userHid ? '<span class="live">Live</span>' : '') + '<span>On the TV now</span>'}
+      ${live.state !== 'pre' ? `<button class="hidebtn" data-hide="${esc(live.id)}" data-on="${userHid ? '0' : '1'}">${userHid ? 'Show the score' : 'Hide the score'}</button>` : ''}</div>
     ${row(g.away, showScore && a > h)}${row(g.home, showScore && h > a)}
     <div class="bstat ${ps.kind}"><span class="bline">${esc(ps.big)}</span>${ps.sm || lead ? `<span class="sm">${esc([lead, ps.sm].filter(Boolean).join(' · '))}</span>` : ''}</div>
     ${adbar}
