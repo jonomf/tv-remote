@@ -243,6 +243,8 @@ let st = null, pending = null, lastHtml = '', fails = 0;
 let API = (() => { try { const a = localStorage.getItem('tvServer') || ''; return a === location.origin ? '' : a; } catch (e) { return ''; } })();
 // Opened from Momma Dash's TV Remote page (…/#here): use this computer, whatever was picked last time
 if (/here/.test(location.hash)) { API = ''; try { localStorage.setItem('tvServer', ''); history.replaceState(null, '', location.pathname); } catch (e) {} }
+// …/#roku: use this computer's Roku
+if (/roku/.test(location.hash)) { API = location.origin + '/roku'; try { localStorage.setItem('tvServer', API); history.replaceState(null, '', location.pathname); } catch (e) {} }
 function setServer(url) { API = url === location.origin ? '' : url; try { localStorage.setItem('tvServer', API); } catch (e) {} lastHtml = ''; lastTeams = ''; renderTeams.h = ''; st = null; load(); loadScores(); loadServers(); }
 
 function toast(t) { const m = $('msg'); m.textContent = t; m.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => m.classList.remove('show'), Math.max(1800, t.length * 70)); }
