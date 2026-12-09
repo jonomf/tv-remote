@@ -533,7 +533,16 @@ async function rokuState() {
     const list = ROKU_APPS.map(n => apps.find(x => x.name.toLowerCase() === n) || apps.find(x => x.name.toLowerCase().startsWith(n))).filter((x, i, l) => x && l.indexOf(x) === i);
     const app = a && a.attrs.id ? { id: a.attrs.id, name: a.text } : { id: 'home', name: 'Roku home screen' };
     if (roku.game && roku.game.app !== app.id) roku.game = null;   // she changed apps: no longer that game
-    return { ok: true, kind: 'roku', name: rokuLabel(), app, apps: list, playing: pl ? pl[1] === 'play' : null, player: pl ? pl[1] : null, game: roku.game ? roku.game.id : null };
+    // Not started with a Watch button (Roku remote, or the app was already on): if exactly one of her teams'
+    // live games is on this app's service (YouTube TV / Prime Video), that's the game on the TV.
+    let game = roku.game ? roku.game.id : null;
+    if (!game && app.id !== 'home') {
+      const live = (await teamGames().catch(() => ({ games: [] }))).games.filter(g => g.state === 'in' && g.link);
+      const svc = g => (g.link.service === 'saved' ? 'YouTube TV' : g.link.service).toLowerCase();
+      const here = live.filter(g => app.name.toLowerCase().startsWith(svc(g)));
+      if (here.length === 1) game = here[0].id;
+    }
+    return { ok: true, kind: 'roku', name: rokuLabel(), app, apps: list, playing: pl ? pl[1] === 'play' : null, player: pl ? pl[1] : null, game };
   } catch (e) { return { ok: false, kind: 'roku', reason: !roku.ip ? 'noroku' : e.message === 'blocked' ? 'blocked' : 'roku' }; }
 }
 const RKEY = { toggle: 'Play', back: 'InstantReplay', mute: 'VolumeMute', volup: 'VolumeUp', voldown: 'VolumeDown',
