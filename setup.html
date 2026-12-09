@@ -53,6 +53,8 @@ button.ghost{background:#fff;color:var(--on-bg)}
   <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">What the Roku reports about what's playing</summary>
     <div class="mut" style="margin:6px 0">Start a live game on the Roku, then press this. Copy what it shows to Claude.</div>
     <button id="rokuplayer">Ask the Roku</button>
+    <button class="ghost" id="rewindtest">Test: does the position follow a rewind?</button>
+    <div id="rewindout" style="margin:8px 0;font-weight:600"></div>
     <pre id="rokuplayerout" style="white-space:pre-wrap;word-break:break-all;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13px;user-select:text"></pre>
   </details>
 </div>
@@ -110,6 +112,13 @@ $('saverokuname').onclick = async () => { await postJ('/api/roku', { name: $('ro
 $('saverokuip').onclick = async () => { await postJ('/api/roku', { ip: $('rokuip').value }); loadRoku(); loadPcs(); };
 $('autoroku').onclick = async () => { $('rokuip').value = ''; await postJ('/api/roku', { ip: '' }); $('rokustat').textContent = 'Looking for the Roku…'; setTimeout(() => { loadRoku(); loadPcs(); }, 5000); };
 $('rokuplayer').onclick = async () => { const d = await fetch('/api/roku/player').then(r => r.json()); $('rokuplayerout').textContent = d['active-app'] + '\n\n' + d['media-player']; };
+$('rewindtest').onclick = async () => {
+  $('rewindout').textContent = 'Pressing Back 10 sec on the Roku and watching the position (5 seconds)…';
+  const d = await fetch('/api/roku/rewindtest', { method: 'POST' }).then(r => r.json());
+  $('rewindout').textContent = !d.ok ? "The Roku didn't report a position (" + d.why + ")."
+    : d.jump < -4 ? `Yes: the position jumped back ${-d.jump} seconds (it moved ${d.moved}s in ${d.real}s). Copy this to Claude.`
+    : `No: the position kept counting (it moved ${d.moved}s in ${d.real}s, no jump back). Copy this to Claude.`;
+};
 loadRoku();
 loadPcs();
 load();

@@ -608,6 +608,15 @@ http.createServer(async (req, res) => {
       fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2)); announce(false);
       return json(res, 200, { ok: true, state: await rokuState() });
     }
+    if (req.method === 'POST' && u.pathname === '/api/roku/rewindtest') {   // /setup: does the app's position follow a rewind?
+      const pos = async () => { const t = Date.now(); const m = /<position>(\d+)\s*ms/.exec(await (await ecp('query/media-player')).text()); return m ? { t, p: +m[1] } : null; };
+      const a = await pos().catch(() => null); if (!a) return json(res, 200, { ok: false, why: 'no position' });
+      await ecp('keypress/InstantReplay', 'POST').catch(() => {});
+      await sleep(4000);
+      const b = await pos().catch(() => null); if (!b) return json(res, 200, { ok: false, why: 'no position after' });
+      const real = (b.t - a.t) / 1000, moved = (b.p - a.p) / 1000;
+      return json(res, 200, { ok: true, real: +real.toFixed(1), moved: +moved.toFixed(1), jump: +(moved - real).toFixed(1) });
+    }
     if (u.pathname === '/api/roku/player') {   // /setup diagnostic: exactly what the Roku says about what's playing
       const out = {};
       for (const q of ['active-app', 'media-player']) out[q] = await ecp('query/' + q).then(r => r.text()).catch(e => 'error: ' + e.message);
