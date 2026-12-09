@@ -50,6 +50,11 @@ button.ghost{background:#fff;color:var(--on-bg)}
   <input id="rokuip" style="font:600 18px system-ui;padding:10px;border-radius:10px;border:2px solid var(--leaf);margin-top:8px;width:220px" placeholder="192.168.1.50">
   <button id="saverokuip">Use this address</button> <button class="ghost" id="autoroku">Find it automatically</button></label>
   <div class="mut" style="margin-top:10px">On the Roku: Settings > System > Advanced system settings > Control by mobile apps must be <b>Enabled</b>, or it ignores button presses.</div>
+  <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">What the Roku reports about what's playing</summary>
+    <div class="mut" style="margin:6px 0">Start a live game on the Roku, then press this. Copy what it shows to Claude.</div>
+    <button id="rokuplayer">Ask the Roku</button>
+    <pre id="rokuplayerout" style="white-space:pre-wrap;word-break:break-all;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13px;user-select:text"></pre>
+  </details>
 </div>
 
 <h2>Today's games for her teams</h2>
@@ -104,6 +109,7 @@ const postJ = (u, d) => fetch(u, { method: 'POST', headers: { 'content-type': 'a
 $('saverokuname').onclick = async () => { await postJ('/api/roku', { name: $('rokuname').value }); loadRoku(); loadPcs(); };
 $('saverokuip').onclick = async () => { await postJ('/api/roku', { ip: $('rokuip').value }); loadRoku(); loadPcs(); };
 $('autoroku').onclick = async () => { $('rokuip').value = ''; await postJ('/api/roku', { ip: '' }); $('rokustat').textContent = 'Looking for the Roku…'; setTimeout(() => { loadRoku(); loadPcs(); }, 5000); };
+$('rokuplayer').onclick = async () => { const d = await fetch('/api/roku/player').then(r => r.json()); $('rokuplayerout').textContent = d['active-app'] + '\n\n' + d['media-player']; };
 loadRoku();
 loadPcs();
 load();

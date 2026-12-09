@@ -599,6 +599,11 @@ http.createServer(async (req, res) => {
       fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2)); announce(false);
       return json(res, 200, { ok: true, state: await rokuState() });
     }
+    if (u.pathname === '/api/roku/player') {   // /setup diagnostic: exactly what the Roku says about what's playing
+      const out = {};
+      for (const q of ['active-app', 'media-player']) out[q] = await ecp('query/' + q).then(r => r.text()).catch(e => 'error: ' + e.message);
+      return json(res, 200, out);
+    }
     if (u.pathname === '/api/roku') return json(res, 200, { ip: roku.ip, set: !!settings.roku, name: rokuLabel(), blocked: !!roku.blocked, state: await rokuState() });
     if (req.method === 'POST' && u.pathname === '/api/name') {
       const b = await body(req); settings.name = String(b.name || '').trim().slice(0, 60) || undefined;
