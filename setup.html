@@ -40,6 +40,18 @@ button.ghost{background:#fff;color:var(--on-bg)}
   <div id="others" class="mut" style="margin-top:10px"></div>
 </div>
 
+<h2>Roku</h2>
+<div class="box">
+  <div id="rokustat" class="mut">Looking for the Roku…</div>
+  <label style="display:block;margin-top:10px">Name she sees in the switcher (leave empty for the Roku's own name):<br>
+  <input id="rokuname" style="font:600 18px system-ui;padding:10px;border-radius:10px;border:2px solid var(--leaf);margin-top:8px;width:min(360px,100%)" placeholder="e.g. Roku">
+  <button id="saverokuname">Save name</button></label>
+  <label style="display:block;margin-top:12px">If it isn't found, its IP address (Roku: Settings > Network > About):<br>
+  <input id="rokuip" style="font:600 18px system-ui;padding:10px;border-radius:10px;border:2px solid var(--leaf);margin-top:8px;width:220px" placeholder="192.168.1.50">
+  <button id="saverokuip">Use this address</button> <button class="ghost" id="autoroku">Find it automatically</button></label>
+  <div class="mut" style="margin-top:10px">On the Roku: Settings > System > Advanced system settings > Control by mobile apps must be <b>Enabled</b>, or it ignores button presses.</div>
+</div>
+
 <h2>Today's games for her teams</h2>
 <div id="games" class="mut">Loading…</div>
 
@@ -78,6 +90,21 @@ async function loadPcs() {
 }
 $('savename').onclick = async () => { await fetch('/api/name', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: $('pcname').value }) }); loadPcs(); };
 document.addEventListener('click', async e => { const b = e.target.closest('[data-forget]'); if (b) { await fetch('/api/forget', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: b.dataset.forget }) }); loadPcs(); } });
+async function loadRoku() {
+  const r = await fetch('/api/roku').then(x => x.json());
+  const st = r.state || {};
+  $('rokustat').innerHTML = !r.ip ? 'No Roku found on this Wi-Fi yet. Make sure it\'s on, or enter its address below.'
+    : st.ok && r.blocked ? `Found <b>${esc(r.name)}</b> at ${esc(r.ip)}, but it refused the last button press: turn on Control by mobile apps (below).`
+    : st.ok ? `<span class="ok">Connected ✓</span> <b>${esc(r.name)}</b> at ${esc(r.ip)}${r.set ? ' (address you entered)' : ''}. On the TV now: ${esc(st.app ? st.app.name : '?')}.`
+    : st.reason === 'blocked' ? `Found <b>${esc(r.name)}</b> at ${esc(r.ip)}, but it's refusing button presses: turn on Control by mobile apps (below).`
+    : `Found a Roku at ${esc(r.ip)} but it isn't answering. Is it on?`;
+  if (r.set && document.activeElement !== $('rokuip')) $('rokuip').value = r.ip;
+}
+const postJ = (u, d) => fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(d) });
+$('saverokuname').onclick = async () => { await postJ('/api/roku', { name: $('rokuname').value }); loadRoku(); loadPcs(); };
+$('saverokuip').onclick = async () => { await postJ('/api/roku', { ip: $('rokuip').value }); loadRoku(); loadPcs(); };
+$('autoroku').onclick = async () => { $('rokuip').value = ''; await postJ('/api/roku', { ip: '' }); $('rokustat').textContent = 'Looking for the Roku…'; setTimeout(() => { loadRoku(); loadPcs(); }, 5000); };
+loadRoku();
 loadPcs();
 load();
 </script>

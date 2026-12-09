@@ -41,6 +41,17 @@ MORE THAN ONE TV COMPUTER
   on most (the TV laptop). If that one is off, the icon shows a white page.
 - If a computer never shows up (some work networks block broadcasts), add  set PEERS=OTHER-PC-NAME  to the .bat.
 
+ROKU
+- The TV Remote finds a Roku on the same Wi-Fi by itself and adds it to her switcher ("Using: Roku · Switch").
+  The computer running the TV Remote (jauron) has to be on when she uses it.
+- On the Roku: Settings > System > Advanced system settings > Control by mobile apps = Enabled.
+  Otherwise the Roku ignores button presses.
+- Roku section on http://localhost:8777/setup : status, a name for her switcher, and its IP if it isn't found.
+- On the Roku her remote shows app tiles (YouTube TV, Prime Video, ...), arrows + OK + Back + Home, Play/Pause,
+  Back 10 sec, Sound on/off and volume (volume reaches the TV only if it accepts HDMI-CEC volume). Watch buttons
+  open the right app; she picks the game with the arrows. The scoreboard shows the game she asked to watch.
+  More apps as tiles: set ROKU_APPS=YouTube TV,Prime Video,Max  in the .bat.
+
 WHAT THE BUTTONS DO
 - Tap a game card: switches the TV to that tab. Only that tab plays sound (others muted).
   If the old game was full screen, the new one goes full screen too.

@@ -379,14 +379,15 @@ const SETTINGS_FILE = path.join(DIR, 'settings.json'), KNOWN_FILE = path.join(DI
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return d; } };
 const settings = readJson(SETTINGS_FILE, {});
 if (!settings.id) { settings.id = crypto.randomUUID(); fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2)); }
-const ME = () => ({ app: 'tv-remote', id: settings.id, name: settings.name || os.hostname(), host: os.hostname().toLowerCase() + '.local', port: PORT });
+const ME = () => ({ app: 'tv-remote', id: settings.id, name: settings.name || os.hostname(), host: os.hostname().toLowerCase() + '.local', port: PORT,
+  roku: roku.ip ? { name: rokuLabel(), online: Date.now() - roku.seen < 40000 } : null });
 const known = readJson(KNOWN_FILE, {});          // id -> {name, host, port, ip, seen}
 const online = new Map();                         // id -> last time it answered
 const saveKnown = () => { try { fs.writeFileSync(KNOWN_FILE, JSON.stringify(known, null, 2)); } catch (e) {} };
 function remember(p, ip) {
   if (!p || p.app !== 'tv-remote' || !p.id || p.id === settings.id) return;
   const old = known[p.id], changed = !old || old.name !== p.name || old.host !== p.host || old.port !== p.port || old.ip !== ip;
-  known[p.id] = { name: String(p.name).slice(0, 60), host: String(p.host), port: +p.port || 8777, ip, seen: Date.now() };
+  known[p.id] = { name: String(p.name).slice(0, 60), host: String(p.host), port: +p.port || 8777, ip, seen: Date.now(), roku: p.roku && p.roku.name ? { name: String(p.roku.name).slice(0, 60), online: !!p.roku.online } : null };
   online.set(p.id, Date.now());
   if (changed) saveKnown();
 }
@@ -419,7 +420,7 @@ async function checkPeers() {
     try { const p = await ping(host, PORT); remember(p, host); } catch (e) {}
   }
   await Promise.all(Object.entries(known).map(async ([id, k]) => {
-    for (const h of [k.host, k.ip]) { try { const p = await ping(h, k.port); if (p.id === id) { online.set(id, Date.now()); return; } } catch (e) {} }
+    for (const h of [k.host, k.ip]) { try { const p = await ping(h, k.port); if (p.id === id) { remember(p, k.ip); return; } } catch (e) {} }
   }));
 }
 setInterval(checkPeers, 15000); setTimeout(checkPeers, 2000);
@@ -427,8 +428,86 @@ function servers() {
   const me = ME(), now = Date.now();
   const lan = Object.values(os.networkInterfaces()).flat().find(a => a && a.family === 'IPv4' && !a.internal);
   const list = [{ id: me.id, name: me.name, url: `http://${me.host}:${me.port}`, ip: lan ? `http://${lan.address}:${me.port}` : undefined, online: true, here: true }];
-  for (const [id, k] of Object.entries(known)) list.push({ id, name: k.name, url: `http://${k.host}:${k.port}`, ip: `http://${k.ip}:${k.port}`, online: now - (online.get(id) || 0) < 20000, here: false });
-  return list;
+  if (me.roku) list.push({ id: me.id + ':roku', name: me.roku.name, url: list[0].url + '/roku', ip: list[0].ip && list[0].ip + '/roku', online: me.roku.online, here: false, roku: true });
+  for (const [id, k] of Object.entries(known)) {
+    const on = now - (online.get(id) || 0) < 20000;
+    list.push({ id, name: k.name, url: `http://${k.host}:${k.port}`, ip: `http://${k.ip}:${k.port}`, online: on, here: false });
+    if (k.roku) list.push({ id: id + ':roku', name: k.roku.name, url: `http://${k.host}:${k.port}/roku`, ip: `http://${k.ip}:${k.port}/roku`, online: on && k.roku.online, here: false, roku: true });
+  }
+  // the same Roku can be seen by two computers: list it once
+  return list.filter((x, i) => !x.roku || list.findIndex(y => y.roku && y.name === x.name) === i);
+}
+
+// ---------- Roku (External Control Protocol: HTTP on port 8060) ----------
+// Found by SSDP ("roku:ecp"), or set by IP on /setup / ROKU env. On the Roku, Settings > System > Advanced
+// system settings > Control by mobile apps must be "Enabled" (Roku OS 14.1+), or key presses get refused.
+// Her remote talks to it through this server at /roku/api/* (the "Roku" choice in her TV switcher).
+const roku = { ip: process.env.ROKU || settings.roku || null, name: null, seen: 0, apps: [], appsAt: 0, game: null };
+function ssdp() {
+  if (process.env.ROKU || settings.roku) return;
+  const sk = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+  const msg = Buffer.from('M-SEARCH * HTTP/1.1\r\nHost: 239.255.255.250:1900\r\nMan: "ssdp:discover"\r\nST: roku:ecp\r\nMX: 2\r\n\r\n');
+  sk.on('message', m => { const loc = /LOCATION:\s*http:\/\/([\d.]+):8060/i.exec(String(m)); if (loc && !settings.roku && roku.ip !== loc[1]) { roku.name = null; roku.ip = loc[1]; rokuHello(); } });
+  sk.on('error', () => {});
+  sk.bind(0, () => { try { sk.send(msg, 1900, '239.255.255.250'); } catch (e) {} setTimeout(() => { try { sk.close(); } catch (e) {} }, 4000); });
+}
+ssdp(); setInterval(ssdp, 60000);
+async function ecp(p, method = 'GET') {
+  if (!roku.ip) throw new Error('noroku');
+  const r = await fetch(`http://${roku.ip}:8060/${p}`, { method, body: method === 'POST' ? '' : undefined, signal: AbortSignal.timeout(3000) });
+  if (r.status === 403) { if (method === 'POST') roku.blocked = true; throw new Error('blocked'); }
+  if (method === 'POST') roku.blocked = false;   // "Control by mobile apps" isn't Enabled on the Roku
+  if (!r.ok) throw new Error('roku ' + r.status);
+  roku.seen = Date.now(); return r;
+}
+const xmlTags = (t, tag) => [...t.matchAll(new RegExp(`<${tag}((?:\\s[^>]*)?)>([^<]*)</${tag}>`, 'g'))].map(m => ({
+  attrs: Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(a => [a[1], a[2]])),
+  text: m[2].replace(/&amp;/g, '&').replace(/&apos;/g, "'").replace(/&quot;/g, '"').trim() }));
+async function rokuInfo() {
+  if (roku.name) return;
+  const t = await (await ecp('query/device-info')).text();
+  roku.name = ((/<user-device-name>([^<]+)</.exec(t) || /<friendly-model-name>([^<]+)</.exec(t) || [])[1] || 'Roku').trim();
+}
+const rokuHello = () => { if (roku.ip) rokuInfo().then(() => ecp('query/active-app')).catch(() => {}); };
+setInterval(rokuHello, 15000); setTimeout(rokuHello, 500);
+async function rokuApps() {
+  if (roku.apps.length && Date.now() - roku.appsAt < 300000) return roku.apps;
+  roku.apps = xmlTags(await (await ecp('query/apps')).text(), 'app').map(a => ({ id: a.attrs.id, name: a.text }));
+  roku.appsAt = Date.now(); return roku.apps;
+}
+const ROKU_APPS = (process.env.ROKU_APPS || 'YouTube TV,Prime Video,Peacock,ESPN,Netflix,YouTube').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+const rokuLabel = () => settings.rokuName || 'Roku' + (roku.name && !/^roku/i.test(roku.name) ? ' (' + roku.name + ')' : '');
+async function rokuState() {
+  try {
+    await rokuInfo();
+    const [aa, mp, apps] = await Promise.all([ecp('query/active-app').then(r => r.text()), ecp('query/media-player').then(r => r.text()).catch(() => ''), rokuApps()]);
+    const a = xmlTags(aa, 'app')[0], pl = /<player[^>]*state="(\w+)"/.exec(mp);
+    const list = ROKU_APPS.map(n => apps.find(x => x.name.toLowerCase() === n) || apps.find(x => x.name.toLowerCase().startsWith(n))).filter((x, i, l) => x && l.indexOf(x) === i);
+    const app = a && a.attrs.id ? { id: a.attrs.id, name: a.text } : { id: 'home', name: 'Roku home screen' };
+    if (roku.game && roku.game.app !== app.id) roku.game = null;   // she changed apps: no longer that game
+    return { ok: true, kind: 'roku', name: rokuLabel(), app, apps: list, playing: pl ? pl[1] === 'play' : null, player: pl ? pl[1] : null, game: roku.game ? roku.game.id : null };
+  } catch (e) { return { ok: false, kind: 'roku', reason: !roku.ip ? 'noroku' : e.message === 'blocked' ? 'blocked' : 'roku' }; }
+}
+const RKEY = { toggle: 'Play', back: 'InstantReplay', mute: 'VolumeMute', volup: 'VolumeUp', voldown: 'VolumeDown',
+  up: 'Up', down: 'Down', left: 'Left', right: 'Right', ok: 'Select', goback: 'Back', home: 'Home', rev: 'Rev', fwd: 'Fwd' };
+async function rokuDo(cmd) {
+  if (!RKEY[cmd]) return 'nokey';
+  const n = cmd === 'volup' || cmd === 'voldown' ? 3 : 1;      // volume: a few steps per tap, like the laptop
+  try { for (let i = 0; i < n; i++) await ecp('keypress/' + RKEY[cmd], 'POST'); }
+  catch (e) { if (e.message === 'blocked') return 'blocked'; throw e; }
+  return cmd === 'toggle' ? 'roku' : 'ok';
+}
+async function rokuLaunch(id) { roku.game = null; await ecp('launch/' + encodeURIComponent(id), 'POST'); return 'ok'; }
+async function rokuWatch(id) {
+  const g = (await teamGames()).games.find(x => x.id === id);
+  if (!g || !g.link) return 'nolink';
+  const apps = await rokuApps();
+  const svc = g.link.service === 'saved' ? 'YouTube TV' : g.link.service;   // saved links are YouTube TV channels
+  const app = apps.find(a => a.name.toLowerCase() === svc.toLowerCase()) || apps.find(a => a.name.toLowerCase().startsWith(svc.toLowerCase()));
+  if (!app) return 'noapp';
+  await ecp('launch/' + app.id, 'POST');
+  roku.game = { id: g.id, app: app.id };
+  return 'opened';
 }
 
 // ---------- web server ----------
@@ -443,8 +522,31 @@ http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
   try {
     if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
+    if (u.pathname.startsWith('/roku/api/')) {          // her remote's "Roku" choice
+      const p = u.pathname.slice(5);
+      if (p === '/api/ping') return json(res, 200, { ...ME(), id: settings.id + ':roku' });
+      if (p === '/api/state') { lastPoll = Date.now(); return json(res, 200, await rokuState()); }
+      if (req.method === 'POST' && p === '/api/do') { const b = await body(req); return json(res, 200, { ok: true, r: await rokuDo(String(b.cmd)) }); }
+      if (req.method === 'POST' && p === '/api/switch') { const b = await body(req); return json(res, 200, { ok: true, r: await rokuLaunch(String(b.id)) }); }
+      if (req.method === 'POST' && p === '/api/watch') { const b = await body(req); return json(res, 200, { ok: true, r: await rokuWatch(String(b.id)) }); }
+      if (p.startsWith('/api/icon/')) {
+        const r = await ecp('query/icon/' + encodeURIComponent(decodeURIComponent(p.slice(10)))).catch(() => null);
+        if (!r) { res.writeHead(404, CORS); return res.end(); }
+        res.writeHead(200, { 'content-type': r.headers.get('content-type') || 'image/png', 'cache-control': 'max-age=86400', ...CORS });
+        return res.end(Buffer.from(await r.arrayBuffer()));
+      }
+      u.pathname = p;                                    // scores, teams, servers: same as for the browser
+    }
     if (u.pathname === '/api/ping') return json(res, 200, ME());
     if (u.pathname === '/api/servers') return json(res, 200, { servers: servers() });
+    if (req.method === 'POST' && u.pathname === '/api/roku') {      // /setup: Roku IP (if it isn't found) and its name
+      const b = await body(req);
+      if ('ip' in b) { settings.roku = String(b.ip || '').trim() || undefined; roku.ip = settings.roku || null; roku.name = null; roku.apps = []; if (!roku.ip) ssdp(); }
+      if ('name' in b) settings.rokuName = String(b.name || '').trim().slice(0, 60) || undefined;
+      fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2)); announce(false);
+      return json(res, 200, { ok: true, state: await rokuState() });
+    }
+    if (u.pathname === '/api/roku') return json(res, 200, { ip: roku.ip, set: !!settings.roku, name: rokuLabel(), blocked: !!roku.blocked, state: await rokuState() });
     if (req.method === 'POST' && u.pathname === '/api/name') {
       const b = await body(req); settings.name = String(b.name || '').trim().slice(0, 60) || undefined;
       fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2)); announce(false); return json(res, 200, { ok: true });

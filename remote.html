@@ -144,6 +144,27 @@ h2{font:600 26px/1.2 var(--f-head);margin:0 0 12px}
 .bstat .bline{display:block;color:var(--ink);font:800 clamp(34px,5.4vw,56px)/1.15 var(--f-body)}
 .bstat .sm{display:block;margin-top:6px;font-size:clamp(20px,2.6vw,26px);color:var(--mut);font-weight:600}
 .tabs[hidden]{display:none}
+
+/* Roku mode */
+html.roku [data-cmd="live"],html.roku [data-cmd="fullscreen"]{display:none!important}
+html.roku .ctl .row{grid-template-columns:1fr 1fr}
+@media(max-width:999px){html.roku .ctl{grid-template-columns:1.5fr repeat(4,1fr)}}
+@media(min-width:1000px){html.roku .ctl{display:grid;grid-template-columns:1fr 1fr;gap:12px}html.roku .ctl .row{display:contents}html.roku .ctl .btn.big,html.roku .ctl .lab{grid-column:1/-1}html.roku .ctl .row .btn{margin:0}}
+#rokuarea[hidden]{display:none}
+.apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px}
+.app{all:unset;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px;background:#fff;border:3px solid var(--line-pink);border-radius:var(--r);box-shadow:0 4px 0 var(--card-shadow);cursor:pointer;text-align:center;position:relative}
+.app:active{transform:scale(.97)}
+.app.on{border-color:var(--sage);box-shadow:0 4px 0 var(--leaf),0 0 0 4px var(--leaf)}
+.app img{width:100%;max-width:220px;aspect-ratio:290/218;object-fit:contain;border-radius:12px;background:var(--panel)}
+.app b{font-size:22px}
+.app .badge{position:absolute;left:10px;top:10px}
+.padh{margin-top:26px}
+.pad{display:grid;grid-template-columns:repeat(3,minmax(90px,130px));grid-template-areas:". up ." "left ok right" "back down home";gap:14px;justify-content:center}
+.pb{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-height:96px;border-radius:24px;background:#fff;border:3px solid var(--line-pink);box-shadow:0 4px 0 var(--card-shadow);font:800 34px var(--f-body);color:var(--ink);cursor:pointer}
+.pb:active{transform:translateY(3px);box-shadow:0 1px 0 var(--card-shadow)}
+.pb.up{grid-area:up}.pb.down{grid-area:down}.pb.left{grid-area:left}.pb.right{grid-area:right}
+.pb.ok{grid-area:ok;background:var(--on-bg);border-color:var(--on-bg);color:var(--on-ink);box-shadow:0 4px 0 #2f6b45;border-radius:50%;aspect-ratio:1}
+.pb.back,.pb.home{font-size:20px}.pb.back{grid-area:back}.pb.home{grid-area:home}
 </style>
 </head>
 <body>
@@ -160,6 +181,19 @@ h2{font:600 26px/1.2 var(--f-head);margin:0 0 12px}
     <div id="board"></div>
     <div id="hero"></div>
     <div class="tabs" id="tabs"></div>
+    <div id="rokuarea" hidden>
+      <div class="apps" id="apps"></div>
+      <h2 class="padh">Move around the TV screen</h2>
+      <div class="pad">
+        <button class="pb up" data-cmd="up" aria-label="Up">▲</button>
+        <button class="pb left" data-cmd="left" aria-label="Left">◀</button>
+        <button class="pb ok" data-cmd="ok">OK</button>
+        <button class="pb right" data-cmd="right" aria-label="Right">▶</button>
+        <button class="pb down" data-cmd="down" aria-label="Down">▼</button>
+        <button class="pb back" data-cmd="goback">↩ Back</button>
+        <button class="pb home" data-cmd="home">⌂ Home</button>
+      </div>
+    </div>
     <div class="teams" id="teams" hidden></div>
   </section>
 
@@ -188,8 +222,8 @@ h2{font:600 26px/1.2 var(--f-head);margin:0 0 12px}
   <button class="never" data-mode="">Never mind</button>
 </div></div>
 <div class="sheet" id="pcsheet"><div class="box">
-  <h3>Which computer is the TV on?</h3>
-  <div class="sub">Pick the computer that's plugged into the TV.</div>
+  <h3>Which one is plugged into the TV?</h3>
+  <div class="sub">Pick the Roku or the computer that's showing on the TV.</div>
   <div id="pclist"></div>
   <button class="never" data-close>Never mind</button>
 </div></div>
@@ -211,18 +245,22 @@ let API = (() => { try { const a = localStorage.getItem('tvServer') || ''; retur
 if (/here/.test(location.hash)) { API = ''; try { localStorage.setItem('tvServer', ''); history.replaceState(null, '', location.pathname); } catch (e) {} }
 function setServer(url) { API = url === location.origin ? '' : url; try { localStorage.setItem('tvServer', API); } catch (e) {} lastHtml = ''; lastTeams = ''; renderTeams.h = ''; st = null; load(); loadScores(); loadServers(); }
 
-function toast(t) { const m = $('msg'); m.textContent = t; m.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => m.classList.remove('show'), 1800); }
+function toast(t) { const m = $('msg'); m.textContent = t; m.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => m.classList.remove('show'), Math.max(1800, t.length * 70)); }
 
 function render() {
   const off = $('off');
+  document.documentElement.classList.toggle('roku', !!(st && st.kind === 'roku'));
+  $('rokuarea').hidden = !(st && st.ok && st.kind === 'roku');
   if (!st || !st.ok) {
-    off.innerHTML = st && st.reason === 'browser'
-      ? "The TV browser isn't open right now. Ask Jono to start the TV Remote on the laptop."
+    off.innerHTML = st && st.reason === 'browser' ? "The TV browser isn't open right now. Ask Jono to start the TV Remote on the laptop."
+      : st && st.reason === 'blocked' ? "The Roku isn't letting the remote in yet. Ask Jono to turn on \u201cControl by mobile apps\u201d on the Roku."
+      : st && st.kind === 'roku' ? "I can't reach the Roku right now. Make sure it's turned on."
       : "I can't reach the TV computer right now. Make sure it's on and the TV Remote is running.";
-    if (servers.length > 1) off.innerHTML += '<br><button class="pcbtn" data-pc>Use a different computer</button>';
+    if (servers.length > 1) off.innerHTML += '<br><button class="pcbtn" data-pc>Use a different one</button>';
     off.classList.add('show'); $('now').innerHTML = '&nbsp;'; return;
   }
   off.classList.remove('show');
+  if (st.kind === 'roku') return renderRoku();
   const tabs = st.tabs, act = tabs.find(t => pending ? t.id === pending : t.active);
   $('now').innerHTML = act ? 'On the TV now: <b>' + esc(act.title) + '</b>' : '&nbsp;';
 
@@ -241,6 +279,27 @@ function render() {
   renderBoard(act);
   $('mute').innerHTML = act && act.muted ? IC.muted + 'Turn sound on' : IC.sound + 'Turn sound off';
 }
+
+// ---------- Roku ----------
+let lastApps = '';
+function renderRoku() {
+  $('tabs').hidden = true;
+  const act = { id: 'roku', title: st.app.name, game: st.game };
+  $('now').innerHTML = 'On the TV now: <b>' + esc(st.app.name) + '</b>';
+  const html = st.apps.map(a => { const on = a.id === st.app.id;
+    return `<button class="app${on ? ' on' : ''}" data-app="${esc(a.id)}">${on ? '<span class="badge">On the TV now</span>' : ''}<img src="${API}/api/icon/${encodeURIComponent(a.id)}" alt="" onerror="this.style.visibility='hidden'"><b>${esc(a.name)}</b></button>`; }).join('');
+  if (html !== lastApps) { $('apps').innerHTML = html; lastApps = html; }
+  $('pp').innerHTML = st.playing ? IC.pause + 'Pause' : IC.play + 'Play';
+  $('mute').innerHTML = IC.sound + 'Sound on / off';
+  renderTeams([], act);
+  renderBoard(act);
+}
+$('apps').addEventListener('click', async e => {
+  const b = e.target.closest('[data-app]'); if (!b) return;
+  toast('Opening ' + (b.innerText || 'that app').trim() + '…');
+  try { await post('/api/switch', { id: b.dataset.app }); } catch (e) { toast("That didn't work. Try again?"); }
+  setTimeout(load, 1200);
+});
 
 async function load() {
   try {
@@ -270,7 +329,8 @@ document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click',
   try {
     const r = await post('/api/do', { cmd });
     if (!r.ok) throw 0;
-    if (r.r === 'novideo' || r.r === 'notab') toast("I couldn't find the video. Tap the game on the laptop once.");
+    if (r.r === 'blocked') toast("The Roku isn't letting the remote press buttons yet. Ask Jono to turn on \u201cControl by mobile apps\u201d.");
+    else if (r.r === 'novideo' || r.r === 'notab') toast("I couldn't find the video. Tap the game on the laptop once.");
     else if (r.r === 'nolive') toast('This one is already live');
     else if (r.r === 'play') toast('Playing');
     else if (r.r === 'pause') toast('Paused');
@@ -397,7 +457,9 @@ async function watch(id, mode) {
   try {
     const r = await post('/api/watch', { id, mode });
     if (!r.ok || r.r === 'nolink') throw 0;
-    if (r.r === 'waiting') { const g = tg.games.find(x => x.id === id); toast('The game is ready on the TV. It ' + (g ? status(g).replace(/^Starts/, 'starts').replace(/^Starting/, 'is starting') : 'starts soon') + '.'); }
+    if (r.r === 'opened') { const g = tg.games.find(x => x.id === id); toast('Opening ' + (g && g.link ? (g.link.service === 'saved' ? 'YouTube TV' : g.link.service) : 'the app') + '. Use the arrows and OK below to pick the ' + (g ? favName(g) : '') + ' game.'); }
+    else if (r.r === 'noapp') toast("That app isn't on the Roku yet. Ask Jono.");
+    else if (r.r === 'waiting') { const g = tg.games.find(x => x.id === id); toast('The game is ready on the TV. It ' + (g ? status(g).replace(/^Starts/, 'starts').replace(/^Starting/, 'is starting') : 'starts soon') + '.'); }
     else if (r.r === 'notfound') toast("I opened " + ((tg.games.find(x => x.id === id) || {}).link || {}).service + " but couldn't find the game. Ask Jono to pick it.");
     else if (r.r === 'earliest') toast('Started as early as this channel goes back');
     else toast(mode === 'start' && r.r === 'ok' ? 'Playing from the start. Enjoy!' : 'Enjoy the game!');
@@ -406,7 +468,7 @@ async function watch(id, mode) {
 }
 function onWatch(e) {
   const b = e.target.closest('[data-game]'); if (!b) return;
-  if (!b.dataset.live) return watch(b.dataset.game, '');
+  if (!b.dataset.live || (st && st.kind === 'roku')) return watch(b.dataset.game, '');
   asking = b.dataset.game;
   const g = tg.games.find(x => x.id === asking);
   $('sheetsub').textContent = g ? `${g.away.name} at ${g.home.name} · ${status(g)}` : '';
@@ -433,7 +495,7 @@ async function loadServers() {
   try { curId = (await getJson(API, '/api/ping')).id; } catch (e) { curId = null; }
   const cur = servers.find(x => sameServer(x));
   const b = $('pc');
-  if (servers.length > 1) { b.hidden = false; b.innerHTML = cur ? 'TV computer: <b>' + esc(cur.name) + '</b> · Switch' : 'Pick the TV computer'; } else b.hidden = true;
+  if (servers.length > 1) { b.hidden = false; b.innerHTML = cur ? 'Using: <b>' + esc(cur.name) + '</b> · Switch' : 'Pick what the TV is using'; } else b.hidden = true;
 }
 function sameServer(x) { return !!curId && x.id === curId; }
 function showServers() {
