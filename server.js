@@ -130,7 +130,7 @@ const ACT = {
   play: `(V.play()?.catch?.(()=>{}),'play')`,
   pause: `(V.pause(),'pause')`,
   back: `(V.currentTime=Math.max(0,V.currentTime-10),'ok')`,
-  fwd: `(V.currentTime=V.currentTime+10,'ok')`,
+  fwd: `(()=>{const s=V.seekable,end=s&&s.length?s.end(s.length-1)-2:Infinity;if(V.currentTime>=end-1)return 'atlive';V.currentTime=Math.min(V.currentTime+30,end);return 'ok'})()`,   // +30s, never past live
   live: `(()=>{const s=V.seekable;if(!s||!s.length)return 'nolive';V.currentTime=Math.max(0,s.end(s.length-1)-3);if(V.paused)V.play()?.catch?.(()=>{});return 'ok'})()`,
   mute: `(V.muted=!V.muted,V.muted?'muted':'sound')`,
   fullscreen: `document.fullscreenElement?(document.exitFullscreen(),'exit'):V.requestFullscreen().then(()=>'on',()=>'fail')`,
@@ -492,6 +492,11 @@ const RKEY = { toggle: 'Play', back: 'InstantReplay', mute: 'VolumeMute', volup:
   up: 'Up', down: 'Down', left: 'Left', right: 'Right', ok: 'Select', goback: 'Back', home: 'Home', rev: 'Rev', fwd: 'Fwd' };
 async function rokuDo(cmd) {
   if (!RKEY[cmd]) return 'nokey';
+  if (cmd === 'fwd') {   // Roku has no "jump 30 s": fast-forward for a moment, then Play (ROKU_FWD_MS tunes how long)
+    try { await ecp('keypress/Fwd', 'POST'); await sleep(+process.env.ROKU_FWD_MS || 2500); await ecp('keypress/Play', 'POST'); }
+    catch (e) { if (e.message === 'blocked') return 'blocked'; throw e; }
+    return 'ok';
+  }
   const n = cmd === 'volup' || cmd === 'voldown' ? 3 : 1;      // volume: a few steps per tap, like the laptop
   try { for (let i = 0; i < n; i++) await ecp('keypress/' + RKEY[cmd], 'POST'); }
   catch (e) { if (e.message === 'blocked') return 'blocked'; throw e; }
