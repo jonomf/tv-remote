@@ -28,7 +28,7 @@ button.ghost{background:#fff;color:var(--on-bg)}
 <div class="mut">For Jono. This decides where her "Watch this game" buttons go.</div>
 
 <div class="box">
-  Her Watch buttons work without setup for games on YouTube TV channels or Prime Video: the remote opens the service and finds the game by team name. A saved link below goes straight there instead (faster, and works if the finding doesn't).<br><b>How to link a channel:</b> in the TV Chrome window, open that channel <i>live</i> on YouTube TV (so the game is playing), then tap <b>Save</b> next to the channel below. Every future game on that channel will open there.
+  <b>Roku:</b> with a saved YouTube TV link, her Watch button switches the Roku straight to that channel. Get a link at tv.youtube.com: open the channel live, copy the address (it looks like tv.youtube.com/watch/2pp2feqXcQY), paste it next to the channel below, then press "Try it on the Roku".<br>Her Watch buttons work without setup for games on YouTube TV channels or Prime Video: the remote opens the service and finds the game by team name. A saved link below goes straight there instead (faster, and works if the finding doesn't).<br><b>How to link a channel:</b> in the TV Chrome window, open that channel <i>live</i> on YouTube TV (so the game is playing), then tap <b>Save</b> next to the channel below. Every future game on that channel will open there.
   <div style="margin-top:10px"><span class="mut">On the TV now:</span> <b id="tvt">…</b><br><code id="tvu"></code></div>
 </div>
 
@@ -70,9 +70,10 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 async function post(d) { const r = await fetch('/api/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(d) }); const j = await r.json(); if (!j.ok) alert(j.error || 'Could not save'); load(); }
 function row(kind, key, saved, label) {
+  const paste = `<input class="pl" placeholder="or paste a tv.youtube.com/watch/… link" style="font:15px system-ui;padding:8px;border-radius:8px;border:2px solid var(--leaf);width:min(300px,100%)"><button class="ghost" data-k="${esc(kind)}" data-key="${esc(key)}" data-paste="1">Save link</button>`;
   return `<div class="ch"><span class="n">${esc(label || key)}</span>${saved
-    ? `<span class="ok">Saved ✓</span><button class="ghost" data-k="${esc(kind)}" data-key="${esc(key)}" data-rm="1">Remove</button><button class="ghost" data-k="${esc(kind)}" data-key="${esc(key)}">Replace with what's on the TV</button><div class="saved">${esc(saved)}</div>`
-    : `<button data-k="${esc(kind)}" data-key="${esc(key)}">Save what's on the TV</button>`}</div>`;
+    ? `<span class="ok">Saved ✓</span><button class="ghost" data-try="${esc(saved)}">Try it on the Roku</button><button class="ghost" data-k="${esc(kind)}" data-key="${esc(key)}" data-rm="1">Remove</button><div class="saved">${esc(saved)}</div>`
+    : `<button data-k="${esc(kind)}" data-key="${esc(key)}">Save what's on the TV</button>${paste}`}</div>`;
 }
 async function load() {
   const [w, t] = await Promise.all([fetch('/api/setup').then(r => r.json()), fetch('/api/teams').then(r => r.json())]);
@@ -86,7 +87,14 @@ async function load() {
   const all = [...Object.keys(w.channels).map(k => ['channels', k]), ...Object.keys(w.teams).map(k => ['teams', k])];
   $('saved').innerHTML = all.length ? all.map(([k, key]) => row(k, key, w[k][key], (k === 'teams' ? 'Team: ' : 'Channel: ') + key)).join('') : 'None yet.';
 }
-document.addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (b) post({ kind: b.dataset.k, key: b.dataset.key, remove: !!b.dataset.rm }); });
+document.addEventListener('click', async e => {
+  const t = e.target.closest('button[data-try]');
+  if (t) { const r = await fetch('/api/roku/trylink', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: t.dataset.try }) }).then(x => x.json());
+    t.textContent = r.r === 'sent' ? 'Sent: did the Roku switch to that channel?' : r.r === 'noapp' ? 'YouTube TV isn\'t on the Roku' : 'Didn\'t work: ' + r.r; return; }
+  const b = e.target.closest('button[data-k]'); if (!b) return;
+  if (b.dataset.paste) { const v = b.parentElement.querySelector('.pl').value.trim(); if (!/tv\.youtube\.com\/watch\//.test(v)) return alert('Paste a link like https://tv.youtube.com/watch/2pp2feqXcQY'); return post({ kind: b.dataset.k, key: b.dataset.key, url: v }); }
+  post({ kind: b.dataset.k, key: b.dataset.key, remove: !!b.dataset.rm });
+});
 async function loadPcs() {
   const { servers } = await fetch('/api/servers').then(r => r.json());
   const me = servers.find(x => x.here);

@@ -567,9 +567,23 @@ async function rokuWatch(id) {
   const svc = g.link.service === 'saved' ? 'YouTube TV' : g.link.service;   // saved links are YouTube TV channels
   const app = apps.find(a => a.name.toLowerCase() === svc.toLowerCase()) || apps.find(a => a.name.toLowerCase().startsWith(svc.toLowerCase()));
   if (!app) return 'noapp';
+  // A saved YouTube TV channel link (tv.youtube.com/watch/ID) opens that channel directly: Roku deep link
+  const yid = ytId(g.link.url);
+  if (yid && /youtube tv/i.test(app.name)) {
+    await ecp(`launch/${app.id}?contentId=${encodeURIComponent(yid)}&mediaType=live`, 'POST');
+    roku.game = { id: g.id, app: app.id };
+    return 'channel';
+  }
   await ecp('launch/' + app.id, 'POST');
   roku.game = { id: g.id, app: app.id };
   return 'opened';
+}
+const ytId = u => { const m = /tv\.youtube\.com\/watch\/([\w-]+)/.exec(u || ''); return m && m[1]; };
+async function rokuTryLink(url) {   // /setup "Try it on the Roku"
+  const id = ytId(url); if (!id) return 'notyt';
+  const app = (await rokuApps()).find(a => /^youtube tv/i.test(a.name)); if (!app) return 'noapp';
+  await ecp(`launch/${app.id}?contentId=${encodeURIComponent(id)}&mediaType=live`, 'POST');
+  return 'sent';
 }
 
 // ---------- web server ----------
@@ -608,6 +622,7 @@ http.createServer(async (req, res) => {
       fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2)); announce(false);
       return json(res, 200, { ok: true, state: await rokuState() });
     }
+    if (req.method === 'POST' && u.pathname === '/api/roku/trylink') { const b = await body(req); return json(res, 200, { ok: true, r: await rokuTryLink(String(b.url || '')).catch(e => e.message) }); }
     if (req.method === 'POST' && u.pathname === '/api/roku/rewindtest') {   // /setup: does the app's position follow a rewind?
       const pos = async () => { const t = Date.now(); const m = /<position>(\d+)\s*ms/.exec(await (await ecp('query/media-player')).text()); return m ? { t, p: +m[1] } : null; };
       const a = await pos().catch(() => null); if (!a) return json(res, 200, { ok: false, why: 'no position' });
